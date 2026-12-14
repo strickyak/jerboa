@@ -3,15 +3,16 @@ GOENV  := GOWORK=$(GOWORK) CGO_ENABLED=0
 AVR_CC := clang
 AVR_CFLAGS := --target=avr -mmcu=attiny1616 -Os -Wall -Wextra -ffreestanding -nostdlib -fno-builtin
 
-.PHONY: all build test cross clean scan leds ports vfo1 smiley
+.PHONY: all build test cross clean scan leds ports vfo1 smiley scope
 
-all: build vfo1.hex smiley.hex
+all: build vfo1.hex smiley.hex scope.hex
 
 build:
 	$(GOENV) go build -o jerboa ./cmd/jerboa
 
 vfo1: vfo1.hex
 smiley: smiley.hex
+scope: scope.hex
 
 mod-vfo1/generated_vfo1_tables.h: cmd/make-vfo1-tables/main.go
 	$(GOENV) go run ./cmd/make-vfo1-tables > $@
@@ -27,6 +28,12 @@ mod-disp-smiley/smiley.o: mod-disp-smiley/smiley.c firmware/jerboa1616.h
 
 smiley.hex: mod-disp-smiley/smiley.o cmd/avrlink/main.go internal/avrlink/avrlink.go
 	$(GOENV) go run ./cmd/avrlink -in mod-disp-smiley/smiley.o -out smiley.hex -bin mod-disp-smiley/smiley.bin
+
+mod-disp-scope/scope.o: mod-disp-scope/scope.c firmware/jerboa1616.h
+	$(AVR_CC) $(AVR_CFLAGS) -c mod-disp-scope/scope.c -o $@
+
+scope.hex: mod-disp-scope/scope.o cmd/avrlink/main.go internal/avrlink/avrlink.go
+	$(GOENV) go run ./cmd/avrlink -in mod-disp-scope/scope.o -out scope.hex -bin mod-disp-scope/scope.bin
 
 test:
 	$(GOENV) go test -v ./...
@@ -51,4 +58,4 @@ leds: build
 	./jerboa leds
 
 clean:
-	rm -rf jerboa dist vfo1.hex smiley.hex mod-vfo1/vfo1.o mod-vfo1/vfo1.bin mod-disp-smiley/smiley.o mod-disp-smiley/smiley.bin
+	rm -rf jerboa dist vfo1.hex smiley.hex scope.hex mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin
