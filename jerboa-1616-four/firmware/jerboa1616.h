@@ -238,6 +238,11 @@ __asm__(
     "  ldi r27, hi8(__data_start)\n"
     "  ldi r24, lo8(__data_end)\n"
     "  ldi r25, hi8(__data_end)\n"
+    // Switch CLK_CPU & CLK_PER from 20MHz/6 (3.33 MHz) to full 20 MHz right away
+    // (6 cycles have elapsed since writing SPL, so SPL's 4-cycle CCP lockout is over).
+    "  ldi r18, 0xd8\n"
+    "  out 0x34, r18\n"
+    "  sts 0x0061, r1\n"
     ".Lcopy_data_chk:\n"
     "  cp  r26, r24\n"
     "  cpc r27, r25\n"
@@ -270,12 +275,21 @@ __asm__(
 
 static inline void jerboa_init_clock_20mhz(void) {
   // Disable default /6 main clock prescaler -> full 20 MHz CLK_CPU & CLK_PER.
-  // Inline asm ensures the store lands within 4 cycles of the CCP unlock.
+  // On AVRxt (ATtiny1616), writing CPU.SPL (0x3D) — which clang emits at the end
+  // of main()'s stack-frame prologue right before this call — activates the CPU's
+  // 4-cycle CCP/interrupt protection timer, causing any write to CPU.CCP (0x34)
+  // within those 4 cycles to be ignored by hardware. Four NOPs guarantee any
+  // preceding SPL write window has expired before unlocking CPU.CCP.
   __asm__ volatile(
+      "nop\n\t"
+      "nop\n\t"
+      "nop\n\t"
+      "nop\n\t"
       "out %[ccp], %[key]\n\t"
       "sts %[mclk], __zero_reg__\n\t"
       :
       : [ccp] "I"(0x34), [key] "r"((uint8_t)CCP_IOREG_gc), [mclk] "i"(0x0061)
+      : "memory"
   );
 }
 
