@@ -1,0 +1,47 @@
+GOWORK ?= off
+GOENV  := GOWORK=$(GOWORK) CGO_ENABLED=0
+AVR_CC := clang
+AVR_CFLAGS := --target=avr -mmcu=attiny1616 -Os -Wall -Wextra -ffreestanding -nostdlib -fno-builtin
+
+.PHONY: all build test cross clean scan leds ports vfo1
+
+all: build vfo1.hex
+
+build:
+	$(GOENV) go build -o jerboa ./cmd/jerboa
+
+vfo1: vfo1.hex
+
+mod-vfo1/generated_vfo1_tables.h: cmd/make-vfo1-tables/main.go
+	$(GOENV) go run ./cmd/make-vfo1-tables > $@
+
+mod-vfo1/vfo1.o: mod-vfo1/vfo1.c firmware/jerboa1616.h mod-vfo1/generated_vfo1_tables.h
+	$(AVR_CC) $(AVR_CFLAGS) -c mod-vfo1/vfo1.c -o $@
+
+vfo1.hex: mod-vfo1/vfo1.o cmd/avrlink/main.go internal/avrlink/avrlink.go
+	$(GOENV) go run ./cmd/avrlink -in mod-vfo1/vfo1.o -out vfo1.hex -bin mod-vfo1/vfo1.bin
+
+test:
+	$(GOENV) go test -v ./...
+
+cross:
+	mkdir -p dist
+	$(GOENV) GOOS=linux   GOARCH=amd64 go build -o dist/jerboa-linux-amd64       ./cmd/jerboa
+	$(GOENV) GOOS=linux   GOARCH=arm64 go build -o dist/jerboa-linux-arm64       ./cmd/jerboa
+	$(GOENV) GOOS=linux   GOARCH=arm   go build -o dist/jerboa-linux-arm         ./cmd/jerboa
+	$(GOENV) GOOS=darwin  GOARCH=arm64 go build -o dist/jerboa-darwin-arm64      ./cmd/jerboa
+	$(GOENV) GOOS=darwin  GOARCH=amd64 go build -o dist/jerboa-darwin-amd64      ./cmd/jerboa
+	$(GOENV) GOOS=windows GOARCH=amd64 go build -o dist/jerboa-windows-amd64.exe ./cmd/jerboa
+	$(GOENV) GOOS=windows GOARCH=arm64 go build -o dist/jerboa-windows-arm64.exe ./cmd/jerboa
+
+ports: build
+	./jerboa ports
+
+scan: build
+	./jerboa scan
+
+leds: build
+	./jerboa leds
+
+clean:
+	rm -rf jerboa dist vfo1.hex mod-vfo1/vfo1.o mod-vfo1/vfo1.bin

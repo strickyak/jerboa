@@ -1,0 +1,6 @@
+/jerboa
+/jerboa.exe
+/dist/
+*.o
+*.bin
+*.elf
