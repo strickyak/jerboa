@@ -127,6 +127,35 @@
 #define DAC_OUTEN_bm    0x40
 
 // ---------------------------------------------------------------------------
+// TWI0 (@ 0x0810) Hardware I2C Master (default pins: PB0 = SCL, PB1 = SDA)
+// ---------------------------------------------------------------------------
+#define TWI0_CTRLA      MMIO8(0x0810)
+#define TWI0_DBGCTRL    MMIO8(0x0812)
+#define TWI0_MCTRLA     MMIO8(0x0813)
+#define TWI0_MCTRLB     MMIO8(0x0814)
+#define TWI0_MSTATUS    MMIO8(0x0815)
+#define TWI0_MBAUD      MMIO8(0x0816)
+#define TWI0_MADDR      MMIO8(0x0817)
+#define TWI0_MDATA      MMIO8(0x0818)
+
+#define PORTB_PIN0CTRL  MMIO8(0x0430) // PB0 = OLED_SCL
+#define PORTB_PIN1CTRL  MMIO8(0x0431) // PB1 = OLED_SDA
+
+#define TWI_ENABLE_bm         0x01
+#define TWI_FLUSH_bm          0x08
+#define TWI_MCMD_RECVTRANS_gc 0x02
+#define TWI_MCMD_STOP_gc      0x03
+
+#define TWI_RIF_bm            0x80
+#define TWI_WIF_bm            0x40
+#define TWI_CLKHOLD_bm        0x20
+#define TWI_RXACK_bm          0x10
+#define TWI_ARBLOST_bm        0x08
+#define TWI_BUSERR_bm         0x04
+#define TWI_BUSSTATE_gm       0x03
+#define TWI_BUSSTATE_IDLE_gc  0x01
+
+// ---------------------------------------------------------------------------
 // TCB0 (@ 0x0A40) 16-bit Periodic Timer
 // ---------------------------------------------------------------------------
 #define TCB0_CTRLA      MMIO8(0x0A40)
