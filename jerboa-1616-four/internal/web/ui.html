@@ -1,0 +1,1141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jerboa-1616-Four // Modular Synth Web Programmer</title>
+  <style>
+    :root {
+      --bg: #0e1116;
+      --bg-card: #151a22;
+      --bg-slot: #1b222d;
+      --bg-slot-dirty: #232018;
+      --bg-input: #0d1117;
+      --border: #2b3545;
+      --border-dirty: #e09f3e;
+      --text: #e6edf3;
+      --text-dim: #8b949e;
+      --accent: #4cc9f0;
+      --accent-strong: #00b4d8;
+      --green: #2ea043;
+      --green-bright: #3fb950;
+      --amber: #e09f3e;
+      --red: #f85149;
+      --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.45;
+      padding-bottom: 48px;
+    }
+
+    header.topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(14, 17, 22, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-mark {
+      font-family: var(--mono);
+      font-weight: 800;
+      font-size: 1.05rem;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      background: rgba(76, 201, 240, 0.1);
+      border: 1px solid rgba(76, 201, 240, 0.35);
+      padding: 4px 10px;
+      border-radius: 6px;
+    }
+
+    .brand-sub {
+      color: var(--text-dim);
+      font-size: 0.88rem;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    button, select {
+      font-family: inherit;
+      font-size: 0.88rem;
+      border-radius: 6px;
+    }
+
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: #212836;
+      color: var(--text);
+      padding: 7px 13px;
+      font-weight: 600;
+      transition: background 0.12s, border-color 0.12s, opacity 0.12s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    button:hover:not(:disabled) {
+      background: #2a3345;
+      border-color: #41506b;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.btn-primary {
+      background: #1f6feb;
+      border-color: #388bfd;
+      color: #fff;
+    }
+
+    button.btn-primary:hover:not(:disabled) {
+      background: #388bfd;
+    }
+
+    button.btn-amber {
+      background: #9e6a03;
+      border-color: var(--amber);
+      color: #fff;
+    }
+
+    button.btn-amber:hover:not(:disabled) {
+      background: #bb8009;
+    }
+
+    button.btn-small {
+      padding: 4px 9px;
+      font-size: 0.8rem;
+    }
+
+    main {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .banner {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+
+    .banner.error {
+      border-color: var(--red);
+      background: rgba(248, 81, 73, 0.08);
+    }
+
+    .board-card {
+      background: var(--bg-card);
+      border: 2px solid #2a3546;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    .board-header {
+      padding: 14px 18px;
+      background: #11161e;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .board-title-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .board-id-badge {
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 0.95rem;
+      color: #7ee787;
+      background: rgba(46, 160, 67, 0.14);
+      border: 1px solid rgba(63, 185, 80, 0.4);
+      padding: 3px 10px;
+      border-radius: 6px;
+    }
+
+    .port-pill {
+      font-family: var(--mono);
+      font-size: 0.85rem;
+      color: var(--text);
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      padding: 3px 9px;
+      border-radius: 6px;
+    }
+
+    .meta-dim {
+      font-size: 0.8rem;
+      color: var(--text-dim);
+      font-family: var(--mono);
+    }
+
+    .board-controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .preset-bar {
+      padding: 10px 18px;
+      background: #131923;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .preset-controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .preset-select {
+      background: var(--bg-input);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      min-width: 270px;
+    }
+
+    .patch-notes {
+      font-size: 0.83rem;
+      color: #ffd166;
+      background: rgba(224, 159, 62, 0.11);
+      border: 1px solid rgba(224, 159, 62, 0.35);
+      padding: 6px 11px;
+      border-radius: 6px;
+      font-family: var(--mono);
+    }
+
+    /* PCB Silkscreen Layout: Common Region (D) on top, 2x2 Voice Grid (X|Y / Z|T) below */
+    .pcb-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .pcb-divider-label {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .pcb-divider-label::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    .voice-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    @media (max-width: 860px) {
+      .voice-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .slot-card {
+      background: var(--bg-slot);
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .slot-card.dirty {
+      background: var(--bg-slot-dirty);
+      border-color: var(--border-dirty);
+    }
+
+    .slot-card.error {
+      border-color: var(--red);
+    }
+
+    .slot-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .slot-ident {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .slot-letter {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      background: #0d1117;
+      border: 1.5px solid #3c4a63;
+      font-family: var(--mono);
+      font-size: 1.2rem;
+      font-weight: 800;
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .slot-letter.display-mcu {
+      color: #c77dff;
+      border-color: #6c4796;
+    }
+
+    .slot-pos {
+      font-size: 0.78rem;
+      color: var(--text-dim);
+    }
+
+    .slot-serial {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: #6e7681;
+    }
+
+    .status-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .badge {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text-dim);
+      white-space: nowrap;
+    }
+
+    .badge.active-fw {
+      color: #7ee787;
+      border-color: rgba(63, 185, 80, 0.4);
+      background: rgba(46, 160, 67, 0.12);
+    }
+
+    .badge.pending-fw {
+      color: #ffd166;
+      border-color: var(--amber);
+      background: rgba(224, 159, 62, 0.18);
+      font-weight: 700;
+    }
+
+    .badge.blank-fw {
+      color: var(--text-dim);
+    }
+
+    .badge.err-fw {
+      color: #ff7b72;
+      border-color: var(--red);
+      background: rgba(248, 81, 73, 0.14);
+    }
+
+    .slot-picker-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .fw-select {
+      flex: 1;
+      min-width: 0;
+      background: var(--bg-input);
+      color: var(--text);
+      border: 1px solid #38465c;
+      padding: 8px 10px;
+      font-weight: 500;
+    }
+
+    .fw-select:focus {
+      outline: 2px solid var(--accent);
+      border-color: transparent;
+    }
+
+    .fw-summary {
+      font-size: 0.83rem;
+      color: #c9d1d9;
+    }
+
+    .fw-meta-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: var(--text-dim);
+    }
+
+    .pin-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 10px;
+      background: rgba(13, 17, 23, 0.72);
+      border: 1px solid #263040;
+      border-radius: 8px;
+      padding: 9px 10px;
+      font-size: 0.78rem;
+    }
+
+    @media (max-width: 540px) {
+      .pin-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .pin-col {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .pin-col-hdr {
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-dim);
+      margin-bottom: 1px;
+    }
+
+    .pin-item {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+
+    .pin-key {
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 0.73rem;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: #232c3b;
+      color: var(--accent);
+      min-width: 24px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+
+    .pin-key.out {
+      color: #7ee787;
+      background: rgba(46, 160, 67, 0.16);
+    }
+
+    .pin-key.ui {
+      color: #d2a8ff;
+      background: rgba(163, 113, 247, 0.16);
+    }
+
+    .pin-val {
+      color: #b1bac4;
+      font-size: 0.77rem;
+    }
+
+    .slot-feedback {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      min-height: 1.1em;
+    }
+
+    .slot-feedback.ok { color: var(--green-bright); }
+    .slot-feedback.busy { color: var(--accent); }
+    .slot-feedback.err { color: var(--red); }
+
+    .log-panel {
+      background: #0b0e13;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+    }
+
+    .log-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--text-dim);
+    }
+
+    .log-entries {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      max-height: 190px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .log-line { color: #9ea7b3; }
+    .log-line.ok { color: #7ee787; }
+    .log-line.err { color: #ff7b72; }
+    .log-line.info { color: #79c0ff; }
+
+    .catalog-preview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .cat-mini {
+      background: var(--bg-slot);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.82rem;
+    }
+
+    .cat-mini-id {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">JERBOA-1616-FOUR</span>
+      <span class="brand-sub" id="subtitle">USB SerialUPDI Multi-Board Synth Programmer</span>
+    </div>
+    <div class="top-actions">
+      <button id="btn-rescan" type="button" onclick="scanBoards()">Rescan USB Boards</button>
+      <button id="btn-program-all" class="btn-amber" type="button" disabled onclick="programAllChanged()">
+        Program All Changed (0)
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <div id="global-alert" class="banner error" style="display:none;"></div>
+    <div id="boards-container">
+      <div class="banner">Scanning USB SerialUPDI ports for <code>jerboa-1616-four</code> boards...</div>
+    </div>
+
+    <section class="log-panel">
+      <div class="log-header">
+        <span>PROGRAMMER ACTIVITY LOG</span>
+        <button type="button" class="btn-small" onclick="clearLog()">Clear</button>
+      </div>
+      <div id="log-entries" class="log-entries"></div>
+    </section>
+  </main>
+
+  <script>
+    const state = {
+      catalog: [],
+      catalogById: {},
+      presets: [],
+      boards: [],
+      skippedPorts: [],
+      pinnedPort: "",
+      // selected[port][target] = firmwareId
+      selected: {},
+      // patchNote[port] = string
+      patchNotes: {},
+      // feedback[port][target] = { kind: 'ok'|'busy'|'err', text: string }
+      feedback: {},
+      busyPorts: {}
+    };
+
+    function logMsg(text, kind = "") {
+      const box = document.getElementById("log-entries");
+      const line = document.createElement("div");
+      line.className = "log-line" + (kind ? " " + kind : "");
+      const now = new Date().toLocaleTimeString();
+      line.textContent = `[${now}] ${text}`;
+      box.prepend(line);
+    }
+
+    function clearLog() {
+      document.getElementById("log-entries").innerHTML = "";
+    }
+
+    function showAlert(msg) {
+      const el = document.getElementById("global-alert");
+      if (!msg) {
+        el.style.display = "none";
+        el.textContent = "";
+      } else {
+        el.style.display = "block";
+        el.textContent = msg;
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function formatKB(bytes) {
+      if (!bytes) return "";
+      return (bytes / 1024).toFixed(1) + " KB";
+    }
+
+    function optionsForTarget(targetName) {
+      const isDisplay = targetName === "D";
+      return state.catalog.filter(e =>
+        e.role === "any" || (isDisplay ? e.role === "display" : e.role === "voice")
+      );
+    }
+
+    function defaultSelectionForSlot(slot) {
+      if (slot.detectedFirmwareId && state.catalogById[slot.detectedFirmwareId]) {
+        return slot.detectedFirmwareId;
+      }
+      return "";
+    }
+
+    function isSlotDirty(port, slot) {
+      const sel = (state.selected[port] && state.selected[port][slot.target]) || "";
+      if (!sel) return false;
+      return sel !== (slot.detectedFirmwareId || "");
+    }
+
+    function dirtyAssignmentsForBoard(board) {
+      const out = [];
+      for (const slot of board.targets) {
+        if (slot.error) continue;
+        if (isSlotDirty(board.port, slot)) {
+          out.push({
+            target: slot.target,
+            firmwareId: state.selected[board.port][slot.target]
+          });
+        }
+      }
+      return out;
+    }
+
+    function countAllDirty() {
+      let total = 0;
+      for (const b of state.boards) {
+        total += dirtyAssignmentsForBoard(b).length;
+      }
+      return total;
+    }
+
+    async function initApp() {
+      try {
+        const res = await fetch("/api/catalog");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to load catalog");
+        state.catalog = data.entries || [];
+        state.presets = data.presets || [];
+        state.catalogById = {};
+        for (const e of state.catalog) {
+          state.catalogById[e.id] = e;
+        }
+        logMsg(`Loaded firmware catalog (${state.catalog.length} images, ${state.presets.length} board presets).`, "info");
+        await scanBoards();
+      } catch (err) {
+        showAlert("Initialization failed: " + err.message);
+        logMsg("Initialization failed: " + err.message, "err");
+      }
+    }
+
+    async function scanBoards() {
+      const rescanBtn = document.getElementById("btn-rescan");
+      rescanBtn.disabled = true;
+      rescanBtn.textContent = "Scanning...";
+      showAlert("");
+      try {
+        const res = await fetch("/api/boards");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Board scan failed");
+
+        state.boards = data.boards || [];
+        state.skippedPorts = data.skippedPorts || [];
+        state.pinnedPort = data.pinnedPort || "";
+
+        for (const b of state.boards) {
+          if (!state.selected[b.port]) state.selected[b.port] = {};
+          if (!state.feedback[b.port]) state.feedback[b.port] = {};
+          for (const slot of b.targets) {
+            state.selected[b.port][slot.target] = defaultSelectionForSlot(slot);
+          }
+        }
+
+        const sub = document.getElementById("subtitle");
+        sub.textContent = `${state.boards.length} board(s) connected • ${state.catalog.length} embedded firmwares`;
+        logMsg(`Scan complete: found ${state.boards.length} jerboa-1616-four board(s).`, "ok");
+        render();
+      } catch (err) {
+        showAlert("Scan error: " + err.message);
+        logMsg("Scan error: " + err.message, "err");
+      } finally {
+        rescanBtn.disabled = false;
+        rescanBtn.textContent = "Rescan USB Boards";
+      }
+    }
+
+    function onSelectFirmware(port, target, fwId) {
+      if (!state.selected[port]) state.selected[port] = {};
+      state.selected[port][target] = fwId;
+      if (state.feedback[port]) delete state.feedback[port][target];
+      render();
+    }
+
+    function applyPreset(port) {
+      const selEl = document.getElementById(`preset-${ CSS.escape(port) }`);
+      if (!selEl || !selEl.value) return;
+      const preset = state.presets.find(p => p.id === selEl.value);
+      if (!preset) return;
+      if (!state.selected[port]) state.selected[port] = {};
+      for (const [tgt, fwId] of Object.entries(preset.targets)) {
+        if (state.catalogById[fwId]) {
+          state.selected[port][tgt] = fwId;
+        }
+      }
+      state.patchNotes[port] = `${preset.title}: ${preset.patchNotes}`;
+      logMsg(`Staged preset "${preset.title}" on ${port} (click "Program Changed" to flash).`, "info");
+      render();
+    }
+
+    function revertBoard(port) {
+      const board = state.boards.find(b => b.port === port);
+      if (!board) return;
+      for (const slot of board.targets) {
+        state.selected[port][slot.target] = defaultSelectionForSlot(slot);
+      }
+      delete state.patchNotes[port];
+      render();
+    }
+
+    function setSlotFeedback(port, target, kind, text) {
+      if (!state.feedback[port]) state.feedback[port] = {};
+      state.feedback[port][target] = { kind, text };
+    }
+
+    async function programBoardAssignments(port, assignments) {
+      if (!assignments.length) return;
+      state.busyPorts[port] = true;
+      for (const a of assignments) {
+        setSlotFeedback(port, a.target, "busy", `Flashing & verifying ${a.firmwareId}...`);
+      }
+      render();
+
+      try {
+        const res = await fetch("/api/program", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ port, assignments })
+        });
+        const data = await res.json();
+
+        const board = state.boards.find(b => b.port === port);
+        if (Array.isArray(data.results)) {
+          for (const r of data.results) {
+            if (r.error) {
+              setSlotFeedback(port, r.target, "err", `Failed: ${r.error}`);
+              logMsg(`${port} [${r.target}] ERROR: ${r.error}`, "err");
+            } else {
+              setSlotFeedback(port, r.target, "ok", `Verified ${r.bytes} B in ${r.durationMs} ms`);
+              logMsg(`${port} [${r.target}] Flashed & verified ${r.firmwareId} (${r.bytes} B) in ${r.durationMs} ms`, "ok");
+              if (board) {
+                const slot = board.targets.find(s => s.target === r.target);
+                if (slot) {
+                  slot.flashBlank = false;
+                  slot.detectedFirmwareId = r.firmwareId;
+                  slot.detectedTitle = r.firmwareTitle;
+                  slot.error = "";
+                  state.selected[port][r.target] = r.firmwareId;
+                }
+              }
+            }
+          }
+        }
+        if (!res.ok) {
+          throw new Error(data.error || "Programming failed");
+        }
+      } catch (err) {
+        showAlert(`Programming error on ${port}: ${err.message}`);
+      } finally {
+        state.busyPorts[port] = false;
+        render();
+      }
+    }
+
+    function flashSingleSlot(port, target) {
+      const fwId = (state.selected[port] && state.selected[port][target]) || "";
+      if (!fwId) return;
+      programBoardAssignments(port, [{ target, firmwareId: fwId }]);
+    }
+
+    function programChangedOnBoard(port) {
+      const board = state.boards.find(b => b.port === port);
+      if (!board) return;
+      const dirty = dirtyAssignmentsForBoard(board);
+      programBoardAssignments(port, dirty);
+    }
+
+    function programAllFiveOnBoard(port) {
+      const board = state.boards.find(b => b.port === port);
+      if (!board) return;
+      const all = [];
+      for (const slot of board.targets) {
+        if (slot.error) continue;
+        const fwId = (state.selected[port] && state.selected[port][slot.target]) || "";
+        if (fwId) {
+          all.push({ target: slot.target, firmwareId: fwId });
+        }
+      }
+      programBoardAssignments(port, all);
+    }
+
+    async function programAllChanged() {
+      const jobs = [];
+      for (const b of state.boards) {
+        const dirty = dirtyAssignmentsForBoard(b);
+        if (dirty.length > 0) {
+          jobs.push(programBoardAssignments(b.port, dirty));
+        }
+      }
+      await Promise.all(jobs);
+    }
+
+    async function identifyTarget(port, targetSpec) {
+      state.busyPorts[port] = true;
+      render();
+      try {
+        const res = await fetch("/api/identify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ port, target: targetSpec })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Identify LED walk failed");
+        logMsg(`Walked LEDs on ${port} [${data.targets}] (${data.durationMs} ms).`, "info");
+      } catch (err) {
+        showAlert(`Identify error on ${port}: ${err.message}`);
+        logMsg(`Identify error on ${port}: ${err.message}`, "err");
+      } finally {
+        state.busyPorts[port] = false;
+        render();
+      }
+    }
+
+    function renderPinCheatsheet(entry) {
+      if (!entry || !entry.pins) return "";
+      const p = entry.pins;
+      const inRows = [];
+      const outRows = [];
+
+      if (p.k) inRows.push(["K", "in", p.k]);
+      if (p.a) inRows.push(["A", "in", p.a]);
+      if (p.b) inRows.push(["B", "in", p.b]);
+      if (p.c) inRows.push(["C", "in", p.c]);
+
+      if (p.f) outRows.push(["F", "out", p.f]);
+      if (p.l) outRows.push(["L", "out", p.l]);
+      if (p.m) outRows.push(["M", "out", p.m]);
+      if (p.push) outRows.push(["SW", "ui", p.push]);
+      if (p.leds) outRows.push(["LED", "ui", p.leds]);
+
+      const renderItems = rows => rows.length
+        ? rows.map(([k, cls, v]) =>
+            `<div class="pin-item"><span class="pin-key ${cls}">${escapeHtml(k)}</span><span class="pin-val">${escapeHtml(v)}</span></div>`
+          ).join("")
+        : `<div class="pin-val" style="color:var(--text-dim);">Unused</div>`;
+
+      return `
+        <div class="pin-grid">
+          <div class="pin-col">
+            <div class="pin-col-hdr">Inputs (K A B C)</div>
+            ${renderItems(inRows)}
+          </div>
+          <div class="pin-col">
+            <div class="pin-col-hdr">Outputs (F L M) &amp; UI</div>
+            ${renderItems(outRows)}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSelectOptions(targetName, selectedId, slot) {
+      const opts = optionsForTarget(targetName);
+      const groups = new Map();
+      for (const e of opts) {
+        if (!groups.has(e.category)) groups.set(e.category, []);
+        groups.get(e.category).push(e);
+      }
+
+      let html = "";
+      if (!selectedId) {
+        const placeholder = slot.flashBlank
+          ? "— Blank chip: choose firmware to program —"
+          : "— Custom firmware on chip: choose replacement —";
+        html += `<option value="" selected>${escapeHtml(placeholder)}</option>`;
+      }
+
+      for (const [cat, items] of groups.entries()) {
+        html += `<optgroup label="${escapeHtml(cat)}">`;
+        for (const e of items) {
+          const sel = e.id === selectedId ? " selected" : "";
+          html += `<option value="${escapeHtml(e.id)}"${sel}>${escapeHtml(e.title)} [${formatKB(e.flashBytes)}]</option>`;
+        }
+        html += `</optgroup>`;
+      }
+      return html;
+    }
+
+    function renderSlotCard(board, slot) {
+      const port = board.port;
+      const busy = !!state.busyPorts[port];
+      const selId = (state.selected[port] && state.selected[port][slot.target]) || "";
+      const dirty = isSlotDirty(port, slot);
+      const entry = selId ? state.catalogById[selId] : null;
+      const fb = (state.feedback[port] && state.feedback[port][slot.target]) || null;
+      const isDisplay = slot.target === "D";
+
+      let statusBadge = "";
+      if (slot.error) {
+        statusBadge = `<span class="badge err-fw">UPDI Error</span>`;
+      } else if (slot.flashBlank) {
+        statusBadge = `<span class="badge blank-fw">On Chip: Blank</span>`;
+      } else if (slot.detectedFirmwareId) {
+        statusBadge = `<span class="badge active-fw" title="${escapeHtml(slot.detectedTitle)}">On Chip: ${escapeHtml(slot.detectedFirmwareId)}</span>`;
+      } else {
+        statusBadge = `<span class="badge">On Chip: Custom</span>`;
+      }
+
+      const dirtyBadge = dirty ? `<span class="badge pending-fw">Staged Change</span>` : "";
+      const blinkBtn = (!isDisplay && !slot.error)
+        ? `<button type="button" class="btn-small" title="Blink ${slot.target}'s R/Y/G/L/M LEDs" ${busy ? "disabled" : ""} onclick='identifyTarget(${JSON.stringify(port)}, ${JSON.stringify(slot.target)})'>Blink</button>`
+        : "";
+
+      const flashBtnClass = dirty ? "btn-amber" : "";
+      const flashLabel = dirty ? `Flash ${slot.target}` : `Re-Flash ${slot.target}`;
+
+      return `
+        <div class="slot-card ${dirty ? "dirty" : ""} ${slot.error ? "error" : ""}">
+          <div class="slot-top">
+            <div class="slot-ident">
+              <div class="slot-letter ${isDisplay ? "display-mcu" : ""}">${escapeHtml(slot.target)}</div>
+              <div>
+                <div style="font-weight:700;">${escapeHtml(slot.label)}</div>
+                <div class="slot-pos">${escapeHtml(slot.position)}</div>
+                ${slot.serialHex ? `<div class="slot-serial">SN ${escapeHtml(slot.serialHex)} • Rev ${escapeHtml(slot.siliconRev || "?")}</div>` : ""}
+              </div>
+            </div>
+            <div class="status-badges">
+              ${dirtyBadge}
+              ${statusBadge}
+              ${blinkBtn}
+            </div>
+          </div>
+
+          ${slot.error ? `<div class="slot-feedback err">${escapeHtml(slot.error)}</div>` : ""}
+
+          <div class="slot-picker-row">
+            <select class="fw-select" ${busy || slot.error ? "disabled" : ""}
+              onchange='onSelectFirmware(${JSON.stringify(port)}, ${JSON.stringify(slot.target)}, this.value)'>
+              ${renderSelectOptions(slot.target, selId, slot)}
+            </select>
+            <button type="button" class="${flashBtnClass}" ${busy || slot.error || !selId ? "disabled" : ""}
+              onclick='flashSingleSlot(${JSON.stringify(port)}, ${JSON.stringify(slot.target)})'>
+              ${escapeHtml(flashLabel)}
+            </button>
+          </div>
+
+          ${entry ? `
+            <div class="fw-summary">${escapeHtml(entry.summary)}</div>
+            <div class="fw-meta-line">
+              <span>Binary: <code>${escapeHtml(entry.id)}</code> (${entry.flashBytes} B / 16384 B)</span>
+              <span>${entry.singleMode ? "Single-purpose (RYG off)" : "Multi-mode (PUSH + RYG)"}</span>
+            </div>
+            ${renderPinCheatsheet(entry)}
+          ` : ""}
+
+          ${fb ? `<div class="slot-feedback ${fb.kind}">${escapeHtml(fb.text)}</div>` : ""}
+        </div>
+      `;
+    }
+
+    function renderBoardCard(board, index) {
+      const port = board.port;
+      const busy = !!state.busyPorts[port];
+      const dirty = dirtyAssignmentsForBoard(board);
+      const slotByTgt = {};
+      for (const s of board.targets) slotByTgt[s.target] = s;
+
+      const presetOpts = state.presets.map(p =>
+        `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)} — ${escapeHtml(p.description)}</option>`
+      ).join("");
+
+      const patchNote = state.patchNotes[port] || "";
+
+      return `
+        <section class="board-card">
+          <div class="board-header">
+            <div class="board-title-group">
+              <span class="board-id-badge">Board #${index + 1} • ${escapeHtml(board.boardId)}</span>
+              <span class="port-pill">${escapeHtml(board.port)}</span>
+              ${board.aliasPort ? `<span class="meta-dim">(${escapeHtml(board.aliasPort)})</span>` : ""}
+              <span class="meta-dim">${board.baud} 8E2 • scanned in ${board.scanMs} ms</span>
+            </div>
+            <div class="board-controls">
+              <button type="button" ${busy ? "disabled" : ""} onclick='identifyTarget(${JSON.stringify(port)}, "ALL")'>
+                Identify Board (Walk LEDs)
+              </button>
+              ${dirty.length > 0 ? `
+                <button type="button" ${busy ? "disabled" : ""} onclick='revertBoard(${JSON.stringify(port)})'>
+                  Revert (${dirty.length})
+                </button>
+              ` : ""}
+              <button type="button" class="${dirty.length > 0 ? "btn-amber" : "btn-primary"}"
+                ${busy || dirty.length === 0 ? "disabled" : ""}
+                onclick='programChangedOnBoard(${JSON.stringify(port)})'>
+                Program Changed (${dirty.length})
+              </button>
+              <button type="button" ${busy ? "disabled" : ""} title="Force flash & verify all 5 MCUs on this board"
+                onclick='programAllFiveOnBoard(${JSON.stringify(port)})'>
+                Flash All 5
+              </button>
+            </div>
+          </div>
+
+          <div class="preset-bar">
+            <div class="preset-controls">
+              <span class="meta-dim">QUICK BOARD PRESET:</span>
+              <select id="preset-${escapeHtml(port)}" class="preset-select" ${busy ? "disabled" : ""}>
+                ${presetOpts}
+              </select>
+              <button type="button" class="btn-small" ${busy ? "disabled" : ""} onclick='applyPreset(${JSON.stringify(port)})'>
+                Stage Preset
+              </button>
+            </div>
+            ${patchNote ? `<div class="patch-notes">${escapeHtml(patchNote)}</div>` : ""}
+          </div>
+
+          <div class="pcb-body">
+            <div class="pcb-divider-label">Top Common Region — OLED Display &amp; Dual Scope Input (J7 / J8)</div>
+            ${slotByTgt["D"] ? renderSlotCard(board, slotByTgt["D"]) : ""}
+
+            <div class="pcb-divider-label">2&times;2 Voice &amp; Modulation Channels (X | Y / Z | T)</div>
+            <div class="voice-grid">
+              ${["X", "Y", "Z", "T"].map(t => slotByTgt[t] ? renderSlotCard(board, slotByTgt[t]) : "").join("")}
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    function renderEmptyState() {
+      const skipped = state.skippedPorts.length
+        ? `<p class="meta-dim">Skipped non-Jerboa serial ports: ${state.skippedPorts.map(s => `${escapeHtml(s.port)} (${escapeHtml(s.reason)})`).join("; ")}</p>`
+        : "";
+      const cards = state.catalog.map(e => `
+        <div class="cat-mini">
+          <div style="font-weight:700;">${escapeHtml(e.title)}</div>
+          <div class="cat-mini-id">${escapeHtml(e.id)} • ${e.flashBytes} B • ${escapeHtml(e.role)}</div>
+          <div style="color:var(--text-dim); margin-top:4px;">${escapeHtml(e.summary)}</div>
+        </div>
+      `).join("");
+
+      return `
+        <div class="banner">
+          <h3 style="margin-top:0;">No <code>jerboa-1616-four</code> boards detected on USB</h3>
+          <p style="color:var(--text-dim);">
+            Plug one or more <code>jerboa-1616-four</code> synthesizers into USB-C / USB-A (CH340K <code>1a86:7522</code>)
+            and click <strong>Rescan USB Boards</strong> above.
+          </p>
+          ${skipped}
+          <div class="pcb-divider-label" style="margin-top:16px;">Embedded Firmware Catalog (${state.catalog.length} modules ready)</div>
+          <div class="catalog-preview-grid">${cards}</div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const totalDirty = countAllDirty();
+      const allBtn = document.getElementById("btn-program-all");
+      const anyBusy = Object.values(state.busyPorts).some(Boolean);
+      allBtn.disabled = totalDirty === 0 || anyBusy;
+      allBtn.textContent = `Program All Changed (${totalDirty})`;
+
+      const container = document.getElementById("boards-container");
+      if (!state.boards.length) {
+        container.innerHTML = renderEmptyState();
+        return;
+      }
+      container.innerHTML = state.boards.map((b, i) => renderBoardCard(b, i)).join("");
+    }
+
+    initApp();
+  </script>
+</body>
+</html>

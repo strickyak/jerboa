@@ -3,11 +3,59 @@ GOENV  := GOWORK=$(GOWORK) CGO_ENABLED=0
 AVR_CC := clang
 AVR_CFLAGS := --target=avr -mmcu=attiny1616 -Os -Wall -Wextra -ffreestanding -nostdlib -fno-builtin
 
-.PHONY: all build test cross clean scan leds ports vfo1 smiley scope mod2 mod3 robots_t tritone_player
+AVRLINK := .build/avrlink
 
-all: build vfo1.hex smiley.hex scope.hex mod2.hex mod3.hex robots_t.hex tritone_player.hex
+ROOT_HEX := \
+	vfo1.hex \
+	smiley.hex \
+	scope.hex \
+	mod2.hex \
+	mod3.hex \
+	robots_t.hex \
+	tritone_player.hex
 
-build:
+SINGLE_HEX := \
+	single/idle.hex \
+	single/lfo_sine.hex \
+	single/lfo_tri.hex \
+	single/vfo_sine.hex \
+	single/vfo_tri.hex \
+	single/echo.hex \
+	single/random_noise.hex \
+	single/vcf.hex \
+	single/vca_2q.hex \
+	single/vca_4q.hex \
+	single/envelope.hex \
+	single/sample_hold.hex \
+	single/slew.hex \
+	single/jesu.hex \
+	single/quant_chromatic.hex \
+	single/quant_major.hex \
+	single/quant_maj_penta.hex \
+	single/quant_min_penta.hex \
+	single/quant_min_12356.hex \
+	single/arp_major.hex \
+	single/arp_minor.hex \
+	single/tritone_ch0.hex \
+	single/tritone_ch1.hex \
+	single/tritone_ch2.hex \
+	single/robots_t.hex
+
+ALL_HEX := $(ROOT_HEX) $(SINGLE_HEX)
+
+.PHONY: all hex single build test cross clean scan leds ports serve vfo1 smiley scope mod2 mod3 robots_t tritone_player
+
+all: hex build
+
+hex: $(ALL_HEX)
+
+single: $(SINGLE_HEX)
+
+$(AVRLINK): cmd/avrlink/main.go internal/avrlink/avrlink.go
+	@mkdir -p .build
+	$(GOENV) go build -o $(AVRLINK) ./cmd/avrlink
+
+build: $(ALL_HEX)
 	$(GOENV) go build -o jerboa ./cmd/jerboa
 
 vfo1: vfo1.hex
@@ -18,26 +66,30 @@ mod3: mod3.hex
 robots_t: robots_t.hex
 tritone_player: tritone_player.hex
 
+# ---------------------------------------------------------------------------
+# Multi-mode & Display Root Firmware (*.hex)
+# ---------------------------------------------------------------------------
+
 mod-vfo1/generated_vfo1_tables.h: cmd/make-vfo1-tables/main.go
 	$(GOENV) go run ./cmd/make-vfo1-tables > $@
 
 mod-vfo1/vfo1.o: mod-vfo1/vfo1.c firmware/jerboa1616.h mod-vfo1/generated_vfo1_tables.h
 	$(AVR_CC) $(AVR_CFLAGS) -c mod-vfo1/vfo1.c -o $@
 
-vfo1.hex: mod-vfo1/vfo1.o cmd/avrlink/main.go internal/avrlink/avrlink.go
-	$(GOENV) go run ./cmd/avrlink -in mod-vfo1/vfo1.o -out vfo1.hex -bin mod-vfo1/vfo1.bin
+vfo1.hex: mod-vfo1/vfo1.o $(AVRLINK)
+	$(AVRLINK) -in mod-vfo1/vfo1.o -out vfo1.hex -bin mod-vfo1/vfo1.bin
 
 mod-disp-smiley/smiley.o: mod-disp-smiley/smiley.c firmware/jerboa1616.h
 	$(AVR_CC) $(AVR_CFLAGS) -c mod-disp-smiley/smiley.c -o $@
 
-smiley.hex: mod-disp-smiley/smiley.o cmd/avrlink/main.go internal/avrlink/avrlink.go
-	$(GOENV) go run ./cmd/avrlink -in mod-disp-smiley/smiley.o -out smiley.hex -bin mod-disp-smiley/smiley.bin
+smiley.hex: mod-disp-smiley/smiley.o $(AVRLINK)
+	$(AVRLINK) -in mod-disp-smiley/smiley.o -out smiley.hex -bin mod-disp-smiley/smiley.bin
 
 mod-disp-scope/scope.o: mod-disp-scope/scope.c firmware/jerboa1616.h
 	$(AVR_CC) $(AVR_CFLAGS) -c mod-disp-scope/scope.c -o $@
 
-scope.hex: mod-disp-scope/scope.o cmd/avrlink/main.go internal/avrlink/avrlink.go
-	$(GOENV) go run ./cmd/avrlink -in mod-disp-scope/scope.o -out scope.hex -bin mod-disp-scope/scope.bin
+scope.hex: mod-disp-scope/scope.o $(AVRLINK)
+	$(AVRLINK) -in mod-disp-scope/scope.o -out scope.hex -bin mod-disp-scope/scope.bin
 
 mod-mod2/generated_jesu_table.h: cmd/make-jesu-table/main.go
 	$(GOENV) go run ./cmd/make-jesu-table > $@
@@ -45,8 +97,8 @@ mod-mod2/generated_jesu_table.h: cmd/make-jesu-table/main.go
 mod-mod2/mod2.o: mod-mod2/mod2.c firmware/jerboa1616.h mod-mod2/generated_jesu_table.h
 	$(AVR_CC) $(AVR_CFLAGS) -c mod-mod2/mod2.c -o $@
 
-mod2.hex: mod-mod2/mod2.o cmd/avrlink/main.go internal/avrlink/avrlink.go
-	$(GOENV) go run ./cmd/avrlink -in mod-mod2/mod2.o -out mod2.hex -bin mod-mod2/mod2.bin
+mod2.hex: mod-mod2/mod2.o $(AVRLINK)
+	$(AVRLINK) -in mod-mod2/mod2.o -out mod2.hex -bin mod-mod2/mod2.bin
 
 mod-mod3/generated_mod3_tables.h: cmd/make-mod3-tables/main.go
 	$(GOENV) go run ./cmd/make-mod3-tables > $@
@@ -54,8 +106,8 @@ mod-mod3/generated_mod3_tables.h: cmd/make-mod3-tables/main.go
 mod-mod3/mod3.o: mod-mod3/mod3.c firmware/jerboa1616.h mod-mod3/generated_mod3_tables.h
 	$(AVR_CC) $(AVR_CFLAGS) -c mod-mod3/mod3.c -o $@
 
-mod3.hex: mod-mod3/mod3.o cmd/avrlink/main.go internal/avrlink/avrlink.go
-	$(GOENV) go run ./cmd/avrlink -in mod-mod3/mod3.o -out mod3.hex -bin mod-mod3/mod3.bin
+mod3.hex: mod-mod3/mod3.o $(AVRLINK)
+	$(AVRLINK) -in mod-mod3/mod3.o -out mod3.hex -bin mod-mod3/mod3.bin
 
 mod-robots-t/generated_robots_table.h: cmd/make-robots-table/main.go
 	$(GOENV) go run ./cmd/make-robots-table > $@
@@ -63,19 +115,108 @@ mod-robots-t/generated_robots_table.h: cmd/make-robots-table/main.go
 mod-robots-t/robots_t.o: mod-robots-t/robots_t.c firmware/jerboa1616.h mod-robots-t/generated_robots_table.h
 	$(AVR_CC) $(AVR_CFLAGS) -c mod-robots-t/robots_t.c -o $@
 
-robots_t.hex: mod-robots-t/robots_t.o cmd/avrlink/main.go internal/avrlink/avrlink.go
-	$(GOENV) go run ./cmd/avrlink -in mod-robots-t/robots_t.o -out robots_t.hex -bin mod-robots-t/robots_t.bin
+robots_t.hex: mod-robots-t/robots_t.o $(AVRLINK)
+	$(AVRLINK) -in mod-robots-t/robots_t.o -out robots_t.hex -bin mod-robots-t/robots_t.bin
 
 mod-tritone-player/tritone_player.o: mod-tritone-player/tritone_player.c firmware/jerboa1616.h
 	$(AVR_CC) $(AVR_CFLAGS) -c mod-tritone-player/tritone_player.c -o $@
 
-tritone_player.hex: mod-tritone-player/tritone_player.o cmd/avrlink/main.go internal/avrlink/avrlink.go
-	$(GOENV) go run ./cmd/avrlink -in mod-tritone-player/tritone_player.o -out tritone_player.hex -bin mod-tritone-player/tritone_player.bin
+tritone_player.hex: mod-tritone-player/tritone_player.o $(AVRLINK)
+	$(AVRLINK) -in mod-tritone-player/tritone_player.o -out tritone_player.hex -bin mod-tritone-player/tritone_player.bin
 
-test:
+# ---------------------------------------------------------------------------
+# Single-Purpose Firmware Variants (single/*.hex — R/Y/G status LEDs OFF)
+# ---------------------------------------------------------------------------
+
+define build_single_hex
+	@mkdir -p single .build/single
+	$(AVR_CC) $(AVR_CFLAGS) $(2) -c $(1) -o .build/single/$(basename $(notdir $@)).o
+	$(AVRLINK) -in .build/single/$(basename $(notdir $@)).o -out $@ -bin .build/single/$(basename $(notdir $@)).bin
+endef
+
+single/idle.hex: mod-idle/idle.c firmware/jerboa1616.h $(AVRLINK)
+	$(call build_single_hex,mod-idle/idle.c,)
+
+single/lfo_sine.hex: mod-vfo1/vfo1.c firmware/jerboa1616.h mod-vfo1/generated_vfo1_tables.h $(AVRLINK)
+	$(call build_single_hex,mod-vfo1/vfo1.c,-DFIXED_MODE=0)
+
+single/lfo_tri.hex: mod-vfo1/vfo1.c firmware/jerboa1616.h mod-vfo1/generated_vfo1_tables.h $(AVRLINK)
+	$(call build_single_hex,mod-vfo1/vfo1.c,-DFIXED_MODE=1)
+
+single/vfo_sine.hex: mod-vfo1/vfo1.c firmware/jerboa1616.h mod-vfo1/generated_vfo1_tables.h $(AVRLINK)
+	$(call build_single_hex,mod-vfo1/vfo1.c,-DFIXED_MODE=2)
+
+single/vfo_tri.hex: mod-vfo1/vfo1.c firmware/jerboa1616.h mod-vfo1/generated_vfo1_tables.h $(AVRLINK)
+	$(call build_single_hex,mod-vfo1/vfo1.c,-DFIXED_MODE=3)
+
+single/echo.hex: mod-mod2/mod2.c firmware/jerboa1616.h mod-mod2/generated_jesu_table.h $(AVRLINK)
+	$(call build_single_hex,mod-mod2/mod2.c,-DFIXED_MODE=0)
+
+single/random_noise.hex: mod-mod2/mod2.c firmware/jerboa1616.h mod-mod2/generated_jesu_table.h $(AVRLINK)
+	$(call build_single_hex,mod-mod2/mod2.c,-DFIXED_MODE=1)
+
+single/vcf.hex: mod-mod2/mod2.c firmware/jerboa1616.h mod-mod2/generated_jesu_table.h $(AVRLINK)
+	$(call build_single_hex,mod-mod2/mod2.c,-DFIXED_MODE=2)
+
+single/vca_4q.hex: mod-mod2/mod2.c firmware/jerboa1616.h mod-mod2/generated_jesu_table.h $(AVRLINK)
+	$(call build_single_hex,mod-mod2/mod2.c,-DFIXED_MODE=3)
+
+single/envelope.hex: mod-mod2/mod2.c firmware/jerboa1616.h mod-mod2/generated_jesu_table.h $(AVRLINK)
+	$(call build_single_hex,mod-mod2/mod2.c,-DFIXED_MODE=4)
+
+single/sample_hold.hex: mod-mod2/mod2.c firmware/jerboa1616.h mod-mod2/generated_jesu_table.h $(AVRLINK)
+	$(call build_single_hex,mod-mod2/mod2.c,-DFIXED_MODE=5)
+
+single/slew.hex: mod-mod2/mod2.c firmware/jerboa1616.h mod-mod2/generated_jesu_table.h $(AVRLINK)
+	$(call build_single_hex,mod-mod2/mod2.c,-DFIXED_MODE=6)
+
+single/jesu.hex: mod-mod2/mod2.c firmware/jerboa1616.h mod-mod2/generated_jesu_table.h $(AVRLINK)
+	$(call build_single_hex,mod-mod2/mod2.c,-DFIXED_MODE=7)
+
+single/vca_2q.hex: mod-mod2/mod2.c firmware/jerboa1616.h mod-mod2/generated_jesu_table.h $(AVRLINK)
+	$(call build_single_hex,mod-mod2/mod2.c,-DFIXED_MODE=8)
+
+single/quant_chromatic.hex: mod-mod3/mod3.c firmware/jerboa1616.h mod-mod3/generated_mod3_tables.h $(AVRLINK)
+	$(call build_single_hex,mod-mod3/mod3.c,-DFIXED_MODE=1)
+
+single/quant_major.hex: mod-mod3/mod3.c firmware/jerboa1616.h mod-mod3/generated_mod3_tables.h $(AVRLINK)
+	$(call build_single_hex,mod-mod3/mod3.c,-DFIXED_MODE=2)
+
+single/quant_maj_penta.hex: mod-mod3/mod3.c firmware/jerboa1616.h mod-mod3/generated_mod3_tables.h $(AVRLINK)
+	$(call build_single_hex,mod-mod3/mod3.c,-DFIXED_MODE=3)
+
+single/quant_min_penta.hex: mod-mod3/mod3.c firmware/jerboa1616.h mod-mod3/generated_mod3_tables.h $(AVRLINK)
+	$(call build_single_hex,mod-mod3/mod3.c,-DFIXED_MODE=4)
+
+single/quant_min_12356.hex: mod-mod3/mod3.c firmware/jerboa1616.h mod-mod3/generated_mod3_tables.h $(AVRLINK)
+	$(call build_single_hex,mod-mod3/mod3.c,-DFIXED_MODE=5)
+
+single/arp_major.hex: mod-mod3/mod3.c firmware/jerboa1616.h mod-mod3/generated_mod3_tables.h $(AVRLINK)
+	$(call build_single_hex,mod-mod3/mod3.c,-DFIXED_MODE=6)
+
+single/arp_minor.hex: mod-mod3/mod3.c firmware/jerboa1616.h mod-mod3/generated_mod3_tables.h $(AVRLINK)
+	$(call build_single_hex,mod-mod3/mod3.c,-DFIXED_MODE=7)
+
+single/tritone_ch0.hex: mod-tritone-player/tritone_player.c firmware/jerboa1616.h $(AVRLINK)
+	$(call build_single_hex,mod-tritone-player/tritone_player.c,-DFIXED_VOICE=0)
+
+single/tritone_ch1.hex: mod-tritone-player/tritone_player.c firmware/jerboa1616.h $(AVRLINK)
+	$(call build_single_hex,mod-tritone-player/tritone_player.c,-DFIXED_VOICE=1)
+
+single/tritone_ch2.hex: mod-tritone-player/tritone_player.c firmware/jerboa1616.h $(AVRLINK)
+	$(call build_single_hex,mod-tritone-player/tritone_player.c,-DFIXED_VOICE=2)
+
+single/robots_t.hex: mod-robots-t/robots_t.c firmware/jerboa1616.h mod-robots-t/generated_robots_table.h $(AVRLINK)
+	$(call build_single_hex,mod-robots-t/robots_t.c,-DNO_RGB_LEDS=1)
+
+# ---------------------------------------------------------------------------
+# Tests, Cross-Compilation & Hardware Helpers
+# ---------------------------------------------------------------------------
+
+test: hex
 	$(GOENV) go test -v ./...
 
-cross:
+cross: hex
 	mkdir -p dist
 	$(GOENV) GOOS=linux   GOARCH=amd64 go build -o dist/jerboa-linux-amd64       ./cmd/jerboa
 	$(GOENV) GOOS=linux   GOARCH=arm64 go build -o dist/jerboa-linux-arm64       ./cmd/jerboa
@@ -94,5 +235,8 @@ scan: build
 leds: build
 	./jerboa leds
 
+serve: build
+	./jerboa --listen=':8080'
+
 clean:
-	rm -rf jerboa dist vfo1.hex smiley.hex scope.hex mod2.hex mod3.hex robots_t.hex tritone_player.hex mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-mod2/*.o mod-mod2/*.bin mod-mod3/*.o mod-mod3/*.bin mod-robots-t/*.o mod-robots-t/*.bin mod-tritone-player/*.o mod-tritone-player/*.bin
+	rm -rf jerboa dist .build $(ROOT_HEX) $(SINGLE_HEX) mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-mod2/*.o mod-mod2/*.bin mod-mod3/*.o mod-mod3/*.bin mod-robots-t/*.o mod-robots-t/*.bin mod-tritone-player/*.o mod-tritone-player/*.bin mod-idle/*.o mod-idle/*.bin

@@ -17,10 +17,13 @@ import (
 	"github.com/strickyak/jerboa2-attiny1616-mod-synth/jerboa-1616-four/internal/mux"
 	"github.com/strickyak/jerboa2-attiny1616-mod-synth/jerboa-1616-four/internal/serial"
 	"github.com/strickyak/jerboa2-attiny1616-mod-synth/jerboa-1616-four/internal/updi"
+	"github.com/strickyak/jerboa2-attiny1616-mod-synth/jerboa-1616-four/internal/web"
 )
 
 func usage() {
 	fmt.Fprintf(os.Stderr, `Usage: jerboa [global-flags] [command] [command-flags]
+
+       jerboa --listen=':8080'
 
 Commands:
   scan         Probe and inspect ATtiny1616 targets (default: all 5: X, Y, Z, T, D)
@@ -29,6 +32,7 @@ Commands:
   flash        Program and verify .hex or .bin firmware onto target(s)
   erase        Perform UPDI chip erase on target(s)
   leds         Non-destructively walk R/Y/G/L/M LEDs via UPDI I/O registers (no Flash write)
+  serve        Start the HTTP multi-board web programmer UI (default :8080)
 
 Global flags:
 `)
@@ -490,11 +494,43 @@ func cmdLEDs(portFlag string, baud uint, args []string) error {
 	return nil
 }
 
+func cmdServe(listenAddr, portFlag string, baud uint, args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	subListen := fs.String("listen", listenAddr, "HTTP listen address (e.g. :8080 or 127.0.0.1:8080)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	addr := *subListen
+	if addr == "" {
+		addr = ":8080"
+	}
+	wd, _ := os.Getwd()
+	srv, err := web.NewServer(web.Config{
+		ListenAddr: addr,
+		PinnedPort: portFlag,
+		Baud:       baud,
+		WorkDir:    wd,
+	})
+	if err != nil {
+		return err
+	}
+	return srv.ListenAndServe()
+}
+
 func main() {
-	portFlag := flag.String("port", "", "Serial port path (auto-discovers CH340 if omitted)")
+	portFlag := flag.String("port", "", "Serial port path (auto-discovers CH340 boards if omitted)")
 	baudFlag := flag.Uint("baud", 230400, "UPDI UART baud rate (8E2)")
+	listenFlag := flag.String("listen", "", "Start HTTP web programmer UI on address (e.g. --listen=':8080')")
 	flag.Usage = usage
 	flag.Parse()
+
+	if *listenFlag != "" && flag.NArg() == 0 {
+		if err := cmdServe(*listenFlag, *portFlag, *baudFlag, nil); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	sub := "scan"
 	subArgs := []string(nil)
@@ -517,6 +553,8 @@ func main() {
 		err = cmdErase(*portFlag, *baudFlag, subArgs)
 	case "leds", "blink":
 		err = cmdLEDs(*portFlag, *baudFlag, subArgs)
+	case "serve", "http", "web":
+		err = cmdServe(*listenFlag, *portFlag, *baudFlag, subArgs)
 	default:
 		fmt.Fprintf(os.Stderr, "Unknown command %q\n\n", sub)
 		usage()

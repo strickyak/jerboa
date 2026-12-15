@@ -37,6 +37,7 @@ enum {
   MODE_VFO_TRI  = 3, // Green
 };
 
+#ifndef FIXED_MODE
 // Returns the active-low PORTC bit pattern (bits 1..3) for when the R/Y/G LEDs are ON.
 static uint8_t mode_rgb_on_mask(uint8_t mode) {
   switch (mode & 3U) {
@@ -50,6 +51,7 @@ static uint8_t mode_rgb_on_mask(uint8_t mode) {
     return PIN_LR_bm | PIN_LY_bm;
   }
 }
+#endif
 
 static inline uint32_t lookup_phase_step(uint8_t mode, uint16_t sum10) {
   if (sum10 > 3071U) {
@@ -153,11 +155,15 @@ int main(void) {
   ADC0_COMMAND = ADC_STCONV_bm;
 
   // 7. Initialize mode, 1/5-duty RGB LED PWM state, and pushbutton debouncer.
+#ifdef FIXED_MODE
+  const uint8_t mode = (uint8_t)(FIXED_MODE);
+#else
   uint8_t mode = MODE_LFO_SINE;
   uint8_t rgb_on_mask = mode_rgb_on_mask(mode);
   uint8_t rgb_pwm_phase = 0;
   bool btn_stable = jerboa_push_pressed();
   uint16_t debounce_cnt = 0;
+#endif
 
   // 8. Configure TCB0 for 32.000 kHz periodic ticks (write CCMPL before CCMPH).
   TCB0_CTRLA = 0x00;
@@ -184,6 +190,7 @@ int main(void) {
     jerboa_set_out_l(next_sq);
     TCB0_INTFLAGS = TCB_CAPT_bm;
 
+#ifndef FIXED_MODE
     // Drive R, Y, G LEDs at 1/5 duty cycle (active 1 tick out of every 5 @ 6.4 kHz).
     if (rgb_pwm_phase == 0U) {
       VPORTC_OUT = (VPORTC_OUT & (uint8_t)~PINS_RGB_gm) | rgb_on_mask;
@@ -194,6 +201,7 @@ int main(void) {
     if (rgb_pwm_phase >= RGB_PWM_PERIOD) {
       rgb_pwm_phase = 0;
     }
+#endif
 
     // Collect non-blocking ADC conversion and rotate K -> A -> B -> C -> K.
     if (ADC0_INTFLAGS & ADC_RESRDY_bm) {
@@ -219,6 +227,7 @@ int main(void) {
       ADC0_COMMAND = ADC_STCONV_bm;
     }
 
+#ifndef FIXED_MODE
     // Debounce active-low PUSH button (20 ms = 640 samples) and advance mode on press.
     bool raw_pressed = jerboa_push_pressed();
     if (raw_pressed == btn_stable) {
@@ -234,6 +243,7 @@ int main(void) {
         }
       }
     }
+#endif
 
     // Advance 32-bit phase accumulator from sum of K + A + B.
     uint16_t sum10 = adc_k + adc_a + adc_b;

@@ -1,6 +1,7 @@
 /jerboa
 /jerboa.exe
 /dist/
+/.build/
 *.o
 *.bin
 *.elf

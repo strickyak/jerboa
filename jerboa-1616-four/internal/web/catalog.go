@@ -1,0 +1,863 @@
+// Package web implements the multi-board HTTP programmer UI and JSON API for
+// jerboa-1616-four (`jerboa --listen=:8080`).
+package web
+
+import (
+	"bytes"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	jerboa "github.com/strickyak/jerboa2-attiny1616-mod-synth/jerboa-1616-four"
+	"github.com/strickyak/jerboa2-attiny1616-mod-synth/jerboa-1616-four/internal/mux"
+	"github.com/strickyak/jerboa2-attiny1616-mod-synth/jerboa-1616-four/internal/updi"
+)
+
+// FlashSampleHeadBytes is the initial Flash prefix read per MCU during board
+// discovery (42 * 64 = 2,688 bytes, ~115 ms over 230,400-baud SerialUPDI).
+// It covers 100% of .vectors + .text across our firmware catalog.
+const FlashSampleHeadBytes = 42 * updi.FlashPageSize // 2688 bytes
+
+// TargetRole classifies which jerboa-1616-four MCU socket(s) a firmware fits.
+type TargetRole string
+
+const (
+	RoleVoice   TargetRole = "voice"   // Synth channels X, Y, Z, T
+	RoleDisplay TargetRole = "display" // Common-region OLED / Scope MCU D
+	RoleAny     TargetRole = "any"     // Any MCU X, Y, Z, T, or D (e.g. single/idle.hex)
+)
+
+// PinDoc documents how a firmware uses the module's analog/digital patch pins,
+// knob, pushbutton, and LEDs.
+type PinDoc struct {
+	K    string `json:"k,omitempty"`
+	A    string `json:"a,omitempty"`
+	B    string `json:"b,omitempty"`
+	C    string `json:"c,omitempty"`
+	F    string `json:"f,omitempty"`
+	L    string `json:"l,omitempty"`
+	M    string `json:"m,omitempty"`
+	Push string `json:"push,omitempty"`
+	LEDs string `json:"leds,omitempty"`
+}
+
+// FirmwareEntry describes one selectable firmware image in the catalog.
+type FirmwareEntry struct {
+	ID         string     `json:"id"`         // Relative .hex path, e.g. "single/vcf.hex" or "scope.hex"
+	Title      string     `json:"title"`      // Human-friendly dropdown label
+	Category   string     `json:"category"`   // <optgroup> heading
+	Role       TargetRole `json:"role"`       // "voice", "display", or "any"
+	SingleMode bool       `json:"singleMode"` // true for single/*.hex (R/Y/G LEDs off)
+	Summary    string     `json:"summary"`    // Concise functional description
+	Pins       PinDoc     `json:"pins"`       // Live pin cheatsheet
+	FlashBytes int        `json:"flashBytes"` // Unpadded linked binary size in bytes
+	BaseOffset uint16     `json:"baseOffset"` // Flash start offset (0x0000)
+
+	image     []byte // Exact unpadded binary bytes
+	paddedImg []byte // Padded with 0xFF to 64-byteATtiny1616 Flash page multiple
+}
+
+// SupportsTarget reports whether this firmware is intended for target t.
+func (e *FirmwareEntry) SupportsTarget(t mux.Target) bool {
+	switch t {
+	case mux.TargetX, mux.TargetY, mux.TargetZ, mux.TargetT:
+		return e.Role == RoleVoice || e.Role == RoleAny
+	case mux.TargetD:
+		return e.Role == RoleDisplay || e.Role == RoleAny
+	default:
+		return false
+	}
+}
+
+// BoardPreset defines a quick 5-MCU configuration template that populates a
+// board's dropdowns in the Web UI (staged until the user clicks Program).
+type BoardPreset struct {
+	ID          string            `json:"id"`
+	Title       string            `json:"title"`
+	Description string            `json:"description"`
+	PatchNotes  string            `json:"patchNotes"`
+	Targets     map[string]string `json:"targets"` // "X","Y","Z","T","D" -> firmware ID
+}
+
+// Catalog holds the loaded firmware entries, lookup map, and board presets.
+type Catalog struct {
+	Entries []*FirmwareEntry          `json:"entries"`
+	Presets []BoardPreset             `json:"presets"`
+	byID    map[string]*FirmwareEntry
+	workDir string
+}
+
+// LoadCatalog initializes the firmware catalog from the embedded filesystem,
+// overlaying any matching on-disk .hex files found under workDir (if non-empty).
+func LoadCatalog(workDir string) (*Catalog, error) {
+	specs := defaultFirmwareSpecs()
+	cat := &Catalog{
+		Entries: make([]*FirmwareEntry, 0, len(specs)),
+		Presets: defaultPresets(),
+		byID:    make(map[string]*FirmwareEntry, len(specs)),
+		workDir: workDir,
+	}
+
+	for i := range specs {
+		entry := specs[i]
+		baseOff, img, err := loadHexBytes(workDir, entry.ID)
+		if err != nil {
+			return nil, fmt.Errorf("catalog load %s: %w", entry.ID, err)
+		}
+		if baseOff != 0 {
+			return nil, fmt.Errorf("catalog %s: expected base offset 0x0000, got 0x%04X", entry.ID, baseOff)
+		}
+		entry.BaseOffset = baseOff
+		entry.FlashBytes = len(img)
+		entry.image = img
+		entry.paddedImg = padToFlashPage(img)
+
+		cp := entry
+		cat.Entries = append(cat.Entries, &cp)
+		cat.byID[cp.ID] = &cp
+	}
+
+	return cat, nil
+}
+
+// Lookup returns the catalog entry for id, if present.
+func (c *Catalog) Lookup(id string) (*FirmwareEntry, bool) {
+	e, ok := c.byID[id]
+	return e, ok
+}
+
+// LoadImage returns the latest base offset and unpadded binary image for id,
+// re-reading from disk if workDir contains a newer/updated .hex build.
+func (c *Catalog) LoadImage(id string) (uint16, []byte, *FirmwareEntry, error) {
+	e, ok := c.byID[id]
+	if !ok {
+		return 0, nil, nil, fmt.Errorf("unknown firmware ID %q", id)
+	}
+	baseOff, img, err := loadHexBytes(c.workDir, id)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	return baseOff, img, e, nil
+}
+
+// MatchFlashSample identifies which catalog firmware is currently programmed on
+// an ATtiny1616 given the first FlashSampleHeadBytes of Flash (head) and an
+// optional callback readTail(offset, length) to fetch the trailing 64-byte page
+// for larger images (> len(head)).
+//
+// Because WriteFlash uses page-level Erase+Write (64-byte pages padded with
+// 0xFF) rather than a full 16 KiB Chip Erase, leftover bytes from an older,
+// larger image may remain in Flash at offsets >= paddedLen. Comparing against
+// each candidate's page-padded image [0:paddedLen] handles that cleanly.
+func (c *Catalog) MatchFlashSample(head []byte, readTail func(offset uint16, length int) ([]byte, error)) (id string, blank bool) {
+	if isAllFF(head) {
+		return "", true
+	}
+
+	type tailKey struct {
+		off uint16
+		n   int
+	}
+	tailCache := make(map[tailKey][]byte)
+
+	var best *FirmwareEntry
+	for _, e := range c.Entries {
+		padded := e.paddedImg
+		checkHead := len(padded)
+		if checkHead > len(head) {
+			checkHead = len(head)
+		}
+		if !bytes.Equal(head[:checkHead], padded[:checkHead]) {
+			continue
+		}
+
+		// If the firmware extends beyond head, also verify its final 64-byte page.
+		if len(padded) > len(head) && readTail != nil {
+			tailOff := uint16(len(padded) - updi.FlashPageSize)
+			key := tailKey{off: tailOff, n: updi.FlashPageSize}
+			tail, cached := tailCache[key]
+			if !cached {
+				var err error
+				tail, err = readTail(tailOff, updi.FlashPageSize)
+				if err != nil {
+					continue
+				}
+				tailCache[key] = tail
+			}
+			if !bytes.Equal(tail, padded[tailOff:int(tailOff)+updi.FlashPageSize]) {
+				continue
+			}
+		}
+
+		if best == nil || len(e.paddedImg) > len(best.paddedImg) {
+			best = e
+		}
+	}
+
+	if best == nil {
+		return "", false
+	}
+	return best.ID, false
+}
+
+func loadHexBytes(workDir, relID string) (uint16, []byte, error) {
+	if workDir != "" {
+		diskPath := filepath.Join(workDir, filepath.FromSlash(relID))
+		if raw, err := os.ReadFile(diskPath); err == nil {
+			return updi.ParseIntelHex(raw)
+		}
+	}
+	raw, err := fs.ReadFile(jerboa.EmbeddedHexFS, relID)
+	if err != nil {
+		return 0, nil, err
+	}
+	return updi.ParseIntelHex(raw)
+}
+
+func padToFlashPage(img []byte) []byte {
+	n := ((len(img) + updi.FlashPageSize - 1) / updi.FlashPageSize) * updi.FlashPageSize
+	if n == 0 {
+		n = updi.FlashPageSize
+	}
+	buf := make([]byte, n)
+	for i := range buf {
+		buf[i] = 0xFF
+	}
+	copy(buf, img)
+	return buf
+}
+
+func isAllFF(b []byte) bool {
+	for _, v := range b {
+		if v != 0xFF {
+			return false
+		}
+	}
+	return true
+}
+
+func defaultFirmwareSpecs() []FirmwareEntry {
+	return []FirmwareEntry{
+		// -----------------------------------------------------------------
+		// Display / Oscilloscope MCU D
+		// -----------------------------------------------------------------
+		{
+			ID:         "scope.hex",
+			Title:      "Dual-Channel Oscilloscope (200 Hz / screen)",
+			Category:   "OLED Display (MCU D)",
+			Role:       RoleDisplay,
+			SingleMode: true,
+			Summary:    "25.6 kS/s dual-trace SSD1306 oscilloscope (180-deg rotated). A 200 Hz wave draws 1 cycle across 128 px; 2000 Hz draws 10 cycles.",
+			Pins: PinDoc{
+				A:    "SCOPE IN A (Left 4 pins, 0..+4.34 V trace 1)",
+				B:    "SCOPE IN B (Right 4 pins, 0..+4.34 V trace 2)",
+				Push: "Hold PUSH to freeze/pause waveform capture",
+				LEDs: "Drives 128x64 I2C SSD1306 OLED on J8",
+			},
+		},
+		{
+			ID:         "smiley.hex",
+			Title:      "Smiley Test Splash (SSD1306 180-deg)",
+			Category:   "OLED Display (MCU D)",
+			Role:       RoleDisplay,
+			SingleMode: true,
+			Summary:    "Draws a crisp JERBOA 1616 smiley face card on the 180-deg rotated SSD1306 OLED. Press PUSH to invert black/white.",
+			Pins: PinDoc{
+				Push: "Toggle normal / inverted OLED pixels",
+				LEDs: "Drives 128x64 I2C SSD1306 OLED on J8",
+			},
+		},
+
+		// -----------------------------------------------------------------
+		// Standby / Quiet (X, Y, Z, T, or D)
+		// -----------------------------------------------------------------
+		{
+			ID:         "single/idle.hex",
+			Title:      "Idle / Quiet (All LEDs Off)",
+			Category:   "Standby",
+			Role:       RoleAny,
+			SingleMode: true,
+			Summary:    "Turns R/Y/G/L/M LEDs off, parks analog F at mid-rail (+2.17 V), and turns the SSD1306 OLED off when flashed onto D.",
+			Pins: PinDoc{
+				F:    "Parked at mid-rail +2.17 V (DC silence)",
+				L:    "0 V (OFF)",
+				M:    "0 V (OFF)",
+				LEDs: "R, Y, G, L, M all OFF (blanks OLED on D)",
+			},
+		},
+
+		// -----------------------------------------------------------------
+		// Oscillators & LFOs (single/*.hex — R/Y/G LEDs OFF)
+		// -----------------------------------------------------------------
+		{
+			ID:         "single/vfo_sine.hex",
+			Title:      "VFO Sine + PWM Pulse (55 Hz .. 1.1+ kHz)",
+			Category:   "Oscillators & LFOs (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Audio-rate 1.00 V/oct sine oscillator on F (55 Hz A1 at 0 V, 440 Hz at 3.00 V) + variable-duty pulse wave on L.",
+			Pins: PinDoc{
+				K:    "Pitch knob + patch CV (1.00 V/oct, summed with A+B)",
+				A:    "1.00 V/oct pitch CV input",
+				B:    "1.00 V/oct pitch CV / FM input",
+				C:    "Pulse duty CV on L (0 V = 50:50 square, +4.34 V = 1:99 narrow)",
+				F:    "Sine audio output (0 .. +4.34 V)",
+				L:    "Variable-duty pulse wave (0 .. +5 V) + white LED",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/vfo_tri.hex",
+			Title:      "VFO Triangle + PWM Pulse (55 Hz .. 1.1+ kHz)",
+			Category:   "Oscillators & LFOs (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Audio-rate 1.00 V/oct triangle oscillator on F (55 Hz A1 at 0 V, 440 Hz at 3.00 V) + variable-duty pulse wave on L.",
+			Pins: PinDoc{
+				K:    "Pitch knob + patch CV (1.00 V/oct, summed with A+B)",
+				A:    "1.00 V/oct pitch CV input",
+				B:    "1.00 V/oct pitch CV / FM input",
+				C:    "Pulse duty CV on L (0 V = 50:50 square, +4.34 V = 1:99 narrow)",
+				F:    "Triangle audio output (0 .. +4.34 V)",
+				L:    "Variable-duty pulse wave (0 .. +5 V) + white LED",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/lfo_sine.hex",
+			Title:      "LFO Sine + PWM Clock (0.25 Hz .. 5+ Hz)",
+			Category:   "Oscillators & LFOs (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Low-frequency 1.00 V/oct sine modulator on F (0.25 Hz at 0 V, 5.06 Hz at +4.34 V; faster with K+A+B) + gate/clock on L.",
+			Pins: PinDoc{
+				K:    "LFO rate knob + patch CV (1.00 V/oct, summed with A+B)",
+				A:    "Rate CV input (1.00 V/oct)",
+				B:    "Rate CV input (1.00 V/oct)",
+				C:    "Gate duty CV on L (0 V = 50:50, +4.34 V = 1:99 trigger)",
+				F:    "Smooth LFO sine CV (0 .. +4.34 V)",
+				L:    "LFO clock / gate pulse (0 .. +5 V) + white LED",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/lfo_tri.hex",
+			Title:      "LFO Triangle + PWM Clock (0.25 Hz .. 5+ Hz)",
+			Category:   "Oscillators & LFOs (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Low-frequency 1.00 V/oct linear triangle sweep on F (0.25 Hz at 0 V, 5.06 Hz at +4.34 V) + gate/clock on L.",
+			Pins: PinDoc{
+				K:    "LFO rate knob + patch CV (1.00 V/oct, summed with A+B)",
+				A:    "Rate CV input (1.00 V/oct)",
+				B:    "Rate CV input (1.00 V/oct)",
+				C:    "Gate duty CV on L (0 V = 50:50, +4.34 V = 1:99 trigger)",
+				F:    "Linear LFO triangle CV (0 .. +4.34 V)",
+				L:    "LFO clock / gate pulse (0 .. +5 V) + white LED",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+
+		// -----------------------------------------------------------------
+		// Filters, VCAs & Audio Effects (single/*.hex — R/Y/G LEDs OFF)
+		// -----------------------------------------------------------------
+		{
+			ID:         "single/vcf.hex",
+			Title:      "VCF — Wavelet Bandpass Filter (31 Hz .. 4 kHz)",
+			Category:   "Filters, VCAs & Effects (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Resonant 8-tap wavelet bandpass convolution filter (+1,+2,+2,+1,-1,-2,-2,-1) across a 1,024-sample history buffer.",
+			Pins: PinDoc{
+				K:    "Cutoff frequency knob (summed with B)",
+				A:    "Audio input to filter",
+				B:    "Cutoff frequency CV (e.g. LFO or ADSR envelope)",
+				F:    "Filtered audio output (centered at +2.17 V)",
+				L:    "Zero-crossing square wave (F > mid-rail)",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/vca_2q.hex",
+			Title:      "2-Quadrant VCA (Unsigned Envelope / Volume)",
+			Category:   "Filters, VCAs & Effects (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Classic unipolar synthesizer VCA: dead silent when B=0 and K=0; an ADSR envelope on B opens gain 0..100%, and K adds manual level/bias.",
+			Pins: PinDoc{
+				K:    "Manual gain / drone level (turn fully CCW for pure envelope control)",
+				A:    "AC audio input (centered around +2.17 V)",
+				B:    "Envelope / unipolar gain CV (0 .. +4.34 V)",
+				F:    "Amplitude-modulated audio output",
+				L:    "Positive half-cycle indicator (output > mid-rail)",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/vca_4q.hex",
+			Title:      "4-Quadrant VCA / Ring Modulator (Signed B - K)",
+			Category:   "Filters, VCAs & Effects (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Bipolar four-quadrant multiplier (ring modulator): multiplies AC audio on A by signed gain (B - K), inverting phase when B < K.",
+			Pins: PinDoc{
+				K:    "Zero-crossing balance / carrier offset (set mid-scale for ring mod)",
+				A:    "Audio input 1 (carrier, centered at +2.17 V)",
+				B:    "Modulator audio or bipolar CV (multiplies by B - K)",
+				F:    "Ring-modulated / bipolar VCA audio output",
+				L:    "Positive half-cycle pulse (output > mid-rail)",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/echo.hex",
+			Title:      "Digital Echo / Feedback Delay (47 ms .. 1.5 s)",
+			Category:   "Filters, VCAs & Effects (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "1,500-sample digital feedback delay line: clean 47 ms slapback at low K+B up to gritty lo-fi 1.50 s tape/bucket-brigade echo.",
+			Pins: PinDoc{
+				K:    "Echo delay time / sample-rate stretch (summed with B)",
+				A:    "Audio input",
+				B:    "Delay time modulation CV",
+				F:    "50/50 dry+feedback delayed audio output",
+				L:    "Delay loop tempo pulse (HIGH for first 1/8th of buffer)",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/random_noise.hex",
+			Title:      "Random Noise & Stepped Random CV (RC4)",
+			Category:   "Filters, VCAs & Effects (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "RC4 pseudo-random generator: full 32 kHz white noise when K is low; stepped random S&H voltages down to ~48 Hz as K turns up.",
+			Pins: PinDoc{
+				K:    "Noise sample-hold divider (CCW = 32 kHz white noise, CW = slow stepped random)",
+				F:    "Random noise / stepped random CV (0 .. +4.34 V)",
+				L:    "Random sparse trigger pulses (HIGH when byte > 240)",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+
+		// -----------------------------------------------------------------
+		// Envelopes & CV Utilities (single/*.hex — R/Y/G LEDs OFF)
+		// -----------------------------------------------------------------
+		{
+			ID:         "single/envelope.hex",
+			Title:      "ADSR Envelope Generator",
+			Category:   "Envelopes & CV Utilities (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Gate-triggered Attack-Decay-Sustain-Release envelope generator (1/4 sustain level, 10 ms .. 410 ms attack scaled by K).",
+			Pins: PinDoc{
+				K:    "Attack / Decay / Release duration knob (CCW = snappy, CW = slow)",
+				B:    "Gate input (triggers Attack when B > +2.17 V; Releases when LOW)",
+				F:    "Unipolar ADSR envelope CV output (0 .. +4.34 V -> patch to VCA/VCF B)",
+				L:    "Gate repeat indicator (mirrors active gate)",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/sample_hold.hex",
+			Title:      "Sample & Hold / Track & Hold",
+			Category:   "Envelopes & CV Utilities (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Tracks analog input A onto F whenever (B + K) >= 88% full-scale, and freezes/holds the last voltage when LOW.",
+			Pins: PinDoc{
+				K:    "Trigger threshold bias (set just below threshold to sample on narrow L pulses)",
+				A:    "Signal or CV to sample (e.g. Random Noise, LFO, VFO)",
+				B:    "Sample clock / trigger gate input",
+				F:    "Held voltage output (0 .. +4.34 V)",
+				L:    "HIGH while holding, LOW while sampling",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/slew.hex",
+			Title:      "Slew Limiter / Portamento Glide",
+			Category:   "Envelopes & CV Utilities (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Limits how fast F can move toward input A (~680 ms slow portamento at K=0 up to 0.25 ms fast tracking at K=max).",
+			Pins: PinDoc{
+				K:    "Glide speed (CCW = slow ~680 ms portamento, CW = instant)",
+				A:    "Target pitch CV or gate signal",
+				B:    "Glide speed modulation CV (summed with K)",
+				F:    "Slewed / smoothed CV output",
+				L:    "HIGH while actively slewing toward A",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+
+		// -----------------------------------------------------------------
+		// 1V/Oct Pitch Quantizers & Arpeggiators (single/*.hex — R/Y/G OFF)
+		// -----------------------------------------------------------------
+		{
+			ID:         "single/quant_chromatic.hex",
+			Title:      "Quantizer — Chromatic (12-Tone 1V/oct)",
+			Category:   "Pitch Quantizers & Arpeggiators (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Snaps continuous 0..+4.34 V input CV to the nearest exact 12-TET chromatic semitone (53 notes, 1.00 V/oct) with hysteresis.",
+			Pins: PinDoc{
+				A:    "1.00 V/oct pitch CV input (summed with B)",
+				B:    "Secondary pitch / transpose CV input",
+				F:    "Quantized 1.00 V/oct pitch CV output",
+				L:    "15 ms trigger pulse on every note change",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/quant_major.hex",
+			Title:      "Quantizer — Major Scale (K = Tonic)",
+			Category:   "Pitch Quantizers & Arpeggiators (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Snaps input CV to the 7-note diatonic Major scale {0,2,4,5,7,9,11} above the tonic key set by K (+ C).",
+			Pins: PinDoc{
+				K:    "Tonic key selector (0..11 semitones, summed with C)",
+				A:    "1.00 V/oct pitch CV input (summed with B)",
+				B:    "Secondary pitch CV input",
+				C:    "Tonic modulation CV",
+				F:    "Quantized Major-scale 1.00 V/oct CV",
+				L:    "15 ms trigger pulse on every note change",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/quant_maj_penta.hex",
+			Title:      "Quantizer — Major Pentatonic (K = Tonic)",
+			Category:   "Pitch Quantizers & Arpeggiators (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Snaps input CV to the 5-note Major Pentatonic scale {0,2,4,7,9} above the tonic key set by K (+ C).",
+			Pins: PinDoc{
+				K:    "Tonic key selector (0..11 semitones, summed with C)",
+				A:    "1.00 V/oct pitch CV input (summed with B)",
+				B:    "Secondary pitch CV input",
+				C:    "Tonic modulation CV",
+				F:    "Quantized Major-Pentatonic 1.00 V/oct CV",
+				L:    "15 ms trigger pulse on every note change",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/quant_min_penta.hex",
+			Title:      "Quantizer — Minor Pentatonic (K = Tonic)",
+			Category:   "Pitch Quantizers & Arpeggiators (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Snaps input CV to the 5-note Minor Pentatonic scale {0,3,5,7,10} above the tonic key set by K (+ C).",
+			Pins: PinDoc{
+				K:    "Tonic key selector (0..11 semitones, summed with C)",
+				A:    "1.00 V/oct pitch CV input (summed with B)",
+				B:    "Secondary pitch CV input",
+				C:    "Tonic modulation CV",
+				F:    "Quantized Minor-Pentatonic 1.00 V/oct CV",
+				L:    "15 ms trigger pulse on every note change",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/quant_min_12356.hex",
+			Title:      "Quantizer — Minor 1,2,b3,5,b6 Scale (K = Tonic)",
+			Category:   "Pitch Quantizers & Arpeggiators (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Snaps input CV to degrees 1, 2, 3, 5, 6 of natural minor {0,2,3,7,8} (aeolian pentatonic / Hirajoshi) in tonic K (+ C).",
+			Pins: PinDoc{
+				K:    "Tonic key selector (0..11 semitones, summed with C)",
+				A:    "1.00 V/oct pitch CV input (summed with B)",
+				B:    "Secondary pitch CV input",
+				C:    "Tonic modulation CV",
+				F:    "Quantized Minor-12356 1.00 V/oct CV",
+				L:    "15 ms trigger pulse on every note change",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/arp_major.hex",
+			Title:      "Arpeggiator — Major Triad + Octave (K = Rate)",
+			Category:   "Pitch Quantizers & Arpeggiators (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Steps root + {0, +4, +7, +12} semitones at 1..24 notes/sec (set by K+C) over the chromatically quantized root on A+B.",
+			Pins: PinDoc{
+				K:    "Arpeggio speed (1 .. 24 notes/sec, summed with C)",
+				A:    "Root note 1.00 V/oct CV input (summed with B)",
+				B:    "Root transpose CV input",
+				C:    "Arpeggio rate CV input",
+				F:    "Arpeggiated 1.00 V/oct pitch CV (-> VFO A)",
+				L:    "75%-duty note gate output (-> Envelope B)",
+				Push: "Resets arpeggio to step 0",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/arp_minor.hex",
+			Title:      "Arpeggiator — Minor Triad + Octave (K = Rate)",
+			Category:   "Pitch Quantizers & Arpeggiators (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Steps root + {0, +3, +7, +12} semitones at 1..24 notes/sec (set by K+C) over the chromatically quantized root on A+B.",
+			Pins: PinDoc{
+				K:    "Arpeggio speed (1 .. 24 notes/sec, summed with C)",
+				A:    "Root note 1.00 V/oct CV input (summed with B)",
+				B:    "Root transpose CV input",
+				C:    "Arpeggio rate CV input",
+				F:    "Arpeggiated 1.00 V/oct pitch CV (-> VFO A)",
+				L:    "75%-duty note gate output (-> Envelope B)",
+				Push: "Resets arpeggio to step 0",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+
+		// -----------------------------------------------------------------
+		// Sequencers & Distributed Song Voices (single/*.hex — R/Y/G OFF)
+		// -----------------------------------------------------------------
+		{
+			ID:         "single/jesu.hex",
+			Title:      "Jesu, Joy of Man's Desiring — 72-Note CV+Gate",
+			Category:   "Sequencers & Tritone Voices (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Plays Bach's 72-note melody as calibrated 1.00 V/oct pitch CV on F plus a 75%-duty envelope gate on L. PUSH restarts from note 1.",
+			Pins: PinDoc{
+				K:    "Tempo knob (summed with B)",
+				B:    "Tempo modulation CV",
+				F:    "1.00 V/oct melody pitch CV (-> patch to VFO A)",
+				L:    "75% note gate (-> patch to Envelope B)",
+				Push: "Restarts melody from note 0",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/robots_t.hex",
+			Title:      "Tritone 'The Robots' UART Broadcaster (RYG Off)",
+			Category:   "Sequencers & Tritone Voices (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Broadcasts 3-voice 20 ms UART frames (33.2 s Kraftwerk excerpt) out of M at 250,000 baud 8N2 positive logic (-> TIE -> C on X,Y,Z).",
+			Pins: PinDoc{
+				L:    "Pulses white LED on active 50 Hz music frames",
+				M:    "250k-baud 8N2 UART packet broadcast (-> patch via TIE to X/Y/Z input C)",
+				Push: "Restarts song from frame 0",
+				LEDs: "R/Y/G OFF (white L & M active)",
+			},
+		},
+		{
+			ID:         "single/tritone_ch0.hex",
+			Title:      "Tritone UART Sine Receiver — Voice 0 (Low/Bass)",
+			Category:   "Sequencers & Tritone Voices (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Locked to Voice 0 of the 250k-baud UART packet stream on C; synthesizes continuous-phase sine audio on F without pushbutton setup.",
+			Pins: PinDoc{
+				C:    "250k-baud 8N2 positive-logic UART input (from broadcaster M via TIE)",
+				F:    "Voice 0 sine audio output (-> mix into AUD J5)",
+				L:    "Lights white LED when Voice 0 amplitude >= 8",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/tritone_ch1.hex",
+			Title:      "Tritone UART Sine Receiver — Voice 1 (Mid)",
+			Category:   "Sequencers & Tritone Voices (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Locked to Voice 1 of the 250k-baud UART packet stream on C; synthesizes continuous-phase sine audio on F without pushbutton setup.",
+			Pins: PinDoc{
+				C:    "250k-baud 8N2 positive-logic UART input (from broadcaster M via TIE)",
+				F:    "Voice 1 sine audio output (-> mix into AUD J5)",
+				L:    "Lights white LED when Voice 1 amplitude >= 8",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+		{
+			ID:         "single/tritone_ch2.hex",
+			Title:      "Tritone UART Sine Receiver — Voice 2 (High/Lead)",
+			Category:   "Sequencers & Tritone Voices (Single, RYG Off)",
+			Role:       RoleVoice,
+			SingleMode: true,
+			Summary:    "Locked to Voice 2 of the 250k-baud UART packet stream on C; synthesizes continuous-phase sine audio on F without pushbutton setup.",
+			Pins: PinDoc{
+				C:    "250k-baud 8N2 positive-logic UART input (from broadcaster M via TIE)",
+				F:    "Voice 2 sine audio output (-> mix into AUD J5)",
+				L:    "Lights white LED when Voice 2 amplitude >= 8",
+				LEDs: "R/Y/G OFF",
+			},
+		},
+
+		// -----------------------------------------------------------------
+		// Multi-Mode Pushbutton Bundles (root *.hex — R/Y/G LEDs Active)
+		// -----------------------------------------------------------------
+		{
+			ID:         "vfo1.hex",
+			Title:      "vfo1.hex — 4-Mode LFO/VFO Bundle (PUSH + RYG)",
+			Category:   "Multi-Mode Pushbutton Bundles (RYG Active)",
+			Role:       RoleVoice,
+			SingleMode: false,
+			Summary:    "4 pushbutton-cycled oscillator modes: LFO Sine (RY), LFO Tri (R), VFO Sine (YG), VFO Tri (G) + variable-duty pulse on L.",
+			Pins: PinDoc{
+				K:    "1.00 V/oct pitch knob + CV (summed with A+B)",
+				A:    "1.00 V/oct pitch CV",
+				B:    "1.00 V/oct pitch CV",
+				C:    "Pulse duty CV for L (50:50 .. 1:99)",
+				F:    "Sine or Triangle analog output",
+				L:    "Variable-duty pulse wave",
+				Push: "Cycles LFO Sine -> LFO Tri -> VFO Sine -> VFO Tri",
+				LEDs: "R/Y/G steady mode color @ 20% PWM",
+			},
+		},
+		{
+			ID:         "mod2.hex",
+			Title:      "mod2.hex — 8-Mode FX/Filter/Env/Jesu Bundle (PUSH + RYG)",
+			Category:   "Multi-Mode Pushbutton Bundles (RYG Active)",
+			Role:       RoleVoice,
+			SingleMode: false,
+			Summary:    "8 pushbutton modes: 0=Echo, 1=Noise, 2=VCF, 3=4Q-VCA, 4=Envelope, 5=Sample-Hold, 6=Slew, 7=Jesu. Blinks 3-bit code on RYG at 2 Hz.",
+			Pins: PinDoc{
+				K:    "Mode parameter (Delay / Noise rate / Cutoff / Gain / ADR / Slew / Tempo)",
+				A:    "Audio or CV input (Echo, VCF, 4Q-VCA, S&H, Slew)",
+				B:    "Modulation CV or Gate input",
+				F:    "Processed audio or generated CV output",
+				L:    "Mode gate / trigger / zero-crossing output",
+				Push: "Steps modes 0 (000) .. 7 (111)",
+				LEDs: "Flashes 3-bit mode number 000..111 at 2 Hz (10% PWM)",
+			},
+		},
+		{
+			ID:         "mod3.hex",
+			Title:      "mod3.hex — 7-Mode Scale Quantizer & Arp Bundle (PUSH + RYG)",
+			Category:   "Multi-Mode Pushbutton Bundles (RYG Active)",
+			Role:       RoleVoice,
+			SingleMode: false,
+			Summary:    "7 pushbutton pitch modes: 1=Chromatic, 2=Major, 3=Maj Penta, 4=Min Penta, 5=Min 1-2-3-5-6, 6=Maj Arp, 7=Min Arp.",
+			Pins: PinDoc{
+				K:    "Tonic key (Modes 2..5) or Arpeggio rate (Modes 6..7), summed with C",
+				A:    "1.00 V/oct pitch CV input (summed with B)",
+				B:    "Secondary pitch CV",
+				C:    "Tonic / rate CV",
+				F:    "Quantized / arpeggiated 1.00 V/oct CV",
+				L:    "15 ms note-change trigger (1..5) or 75% arp gate (6..7)",
+				Push: "Steps modes 1 (001) .. 7 (111)",
+				LEDs: "Flashes 3-bit mode number 001..111 at 2 Hz (10% PWM)",
+			},
+		},
+		{
+			ID:         "tritone_player.hex",
+			Title:      "tritone_player.hex — 3-Ch Tritone Receiver (PUSH + RYG)",
+			Category:   "Multi-Mode Pushbutton Bundles (RYG Active)",
+			Role:       RoleVoice,
+			SingleMode: false,
+			Summary:    "UART Tritone receiver booting in Ch 0 (Red); press PUSH to cycle Ch 0 (Red) -> Ch 1 (Yellow) -> Ch 2 (Green).",
+			Pins: PinDoc{
+				C:    "250k-baud 8N2 positive-logic UART input",
+				F:    "Selected channel sine audio output",
+				L:    "Lights when channel amplitude >= 8",
+				Push: "Cycles Voice 0 (Red) -> Voice 1 (Yellow) -> Voice 2 (Green)",
+				LEDs: "R, Y, or G shows active voice @ 10% PWM",
+			},
+		},
+		{
+			ID:         "robots_t.hex",
+			Title:      "robots_t.hex — Tritone 'The Robots' Broadcaster (RYG Active)",
+			Category:   "Multi-Mode Pushbutton Bundles (RYG Active)",
+			Role:       RoleVoice,
+			SingleMode: false,
+			Summary:    "Broadcasts 3-voice 20 ms UART frames on M at 250k baud 8N2 while showing active voices 0/1/2 on Red/Yellow/Green LEDs.",
+			Pins: PinDoc{
+				L:    "50 Hz loud-frame pulse",
+				M:    "250k-baud 8N2 positive-logic UART output (-> TIE -> C on X,Y,Z)",
+				Push: "Restarts song from frame 0",
+				LEDs: "R/Y/G flash with Voice 0/1/2 activity @ 10% PWM",
+			},
+		},
+	}
+}
+
+func defaultPresets() []BoardPreset {
+	return []BoardPreset{
+		{
+			ID:          "subtractive-synth",
+			Title:       "Classic Subtractive Voice + Scope",
+			Description: "VFO Triangle (X) -> Wavelet VCF (Y) -> 2-Quadrant VCA (Z) <- ADSR Envelope (T) + Dual Scope (D)",
+			PatchNotes:  "Patch X:F -> Y:A, Y:F -> Z:A, T:F -> Z:B (and optionally T:F -> Y:B), clock/gate -> T:B, Z:F -> AUD & SCOPE A.",
+			Targets: map[string]string{
+				"X": "single/vfo_tri.hex",
+				"Y": "single/vcf.hex",
+				"Z": "single/vca_2q.hex",
+				"T": "single/envelope.hex",
+				"D": "scope.hex",
+			},
+		},
+		{
+			ID:          "jesu-chorale",
+			Title:       "Bach 'Jesu' Complete Voice + Scope",
+			Description: "Jesu Sequencer (X) driving VFO Sine (Y), ADSR Envelope (T), and 2Q VCA (Z) + Dual Scope (D)",
+			PatchNotes:  "Patch X:F -> Y:A (1V/oct pitch), X:L -> T:B (gate), Y:F -> Z:A (audio), T:F -> Z:B (envelope, with Z knob K fully CCW), Z:F -> AUD & SCOPE A.",
+			Targets: map[string]string{
+				"X": "single/jesu.hex",
+				"Y": "single/vfo_sine.hex",
+				"Z": "single/vca_2q.hex",
+				"T": "single/envelope.hex",
+				"D": "scope.hex",
+			},
+		},
+		{
+			ID:          "arp-vcf-echo",
+			Title:       "Minor Arpeggiator + VCF + Tape Echo",
+			Description: "Minor Arp (X) -> VFO Triangle (Y) -> Wavelet VCF (Z) -> Digital Echo (T) + Dual Scope (D)",
+			PatchNotes:  "Patch X:F -> Y:A, Y:F -> Z:A, Z:F -> T:A, T:F -> AUD & SCOPE A.",
+			Targets: map[string]string{
+				"X": "single/arp_minor.hex",
+				"Y": "single/vfo_tri.hex",
+				"Z": "single/vcf.hex",
+				"T": "single/echo.hex",
+				"D": "scope.hex",
+			},
+		},
+		{
+			ID:          "tritone-robots-single",
+			Title:       "Kraftwerk 'The Robots' 3-Voice Orchestra (No Button Needed!)",
+			Description: "Fixed Voice 0, 1, 2 receivers on X, Y, Z + Robots UART broadcaster on T (all RYG LEDs off)",
+			PatchNotes:  "Patch T:M -> TIE -> X:C, Y:C, Z:C; mix X:F, Y:F, Z:F into AUD (J5) and SCOPE IN.",
+			Targets: map[string]string{
+				"X": "single/tritone_ch0.hex",
+				"Y": "single/tritone_ch1.hex",
+				"Z": "single/tritone_ch2.hex",
+				"T": "single/robots_t.hex",
+				"D": "scope.hex",
+			},
+		},
+		{
+			ID:          "multimode-playground",
+			Title:       "Multi-Mode Pushbutton Playground",
+			Description: "Multi-mode bundles vfo1 (X, T), mod2 (Y), mod3 (Z), and Dual Scope (D)",
+			PatchNotes:  "Use each module's PUSH button and R/Y/G LEDs to explore modes interactively on the panel.",
+			Targets: map[string]string{
+				"X": "vfo1.hex",
+				"Y": "mod2.hex",
+				"Z": "mod3.hex",
+				"T": "vfo1.hex",
+				"D": "scope.hex",
+			},
+		},
+		{
+			ID:          "all-idle",
+			Title:       "All Quiet / Standby",
+			Description: "Parks X, Y, Z, T, and D in quiet standby (all LEDs and OLED off)",
+			PatchNotes:  "Safe quiet state with zero LED glare and mid-rail DC outputs.",
+			Targets: map[string]string{
+				"X": "single/idle.hex",
+				"Y": "single/idle.hex",
+				"Z": "single/idle.hex",
+				"T": "single/idle.hex",
+				"D": "single/idle.hex",
+			},
+		},
+	}
+}

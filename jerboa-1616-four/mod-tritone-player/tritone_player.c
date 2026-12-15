@@ -49,6 +49,7 @@ static const int8_t SIN256[256] = {
      -49,  -46,  -43,  -40,  -37,  -34,  -31,  -28,  -25,  -22,  -19,  -16,  -12,   -9,   -6,   -3,
 };
 
+#ifndef FIXED_VOICE
 static uint8_t voice_rgb_mask(uint8_t voice) {
   if (voice == 0U) {
     return (uint8_t)(PINS_RGB_gm & ~PIN_LR_bm); // Ch 0 -> Red
@@ -58,6 +59,7 @@ static uint8_t voice_rgb_mask(uint8_t voice) {
   }
   return (uint8_t)(PINS_RGB_gm & ~PIN_LG_bm);   // Ch 2 -> Green
 }
+#endif
 
 int main(void) {
   // 1. Full 20.000 MHz system clock.
@@ -106,12 +108,16 @@ int main(void) {
   TCB0_INTFLAGS = TCB_CAPT_bm;
   TCB0_CTRLA = TCB_CLKSEL_CLKDIV1_gc | TCB_ENABLE_bm;
 
+#ifdef FIXED_VOICE
+  const uint8_t voice = (uint8_t)(FIXED_VOICE);
+#else
   uint8_t voice = 0U; // 0 = Red, 1 = Yellow, 2 = Green
   uint8_t rgb_on_mask = voice_rgb_mask(voice);
   uint8_t rgb_pwm = 0U;
 
   bool btn_stable = jerboa_push_pressed();
   uint16_t debounce_cnt = 0U;
+#endif
 
   uint8_t rx_buf[9];
   uint8_t rx_len = 0U;
@@ -136,6 +142,7 @@ int main(void) {
     jerboa_set_out_l(next_l);
     TCB0_INTFLAGS = TCB_CAPT_bm;
 
+#ifndef FIXED_VOICE
     // 2. Drive selected voice LED (R, Y, or G) at 10% PWM brightness (3.2 kHz).
     if (rgb_pwm == 0U) {
       VPORTC_OUT = (VPORTC_OUT & (uint8_t)~PINS_RGB_gm) | rgb_on_mask;
@@ -146,6 +153,7 @@ int main(void) {
     if (rgb_pwm >= RGB_PWM_PERIOD) {
       rgb_pwm = 0U;
     }
+#endif
 
     // 3. Poll hardware USART0 RX FIFO on C (PA1) without interrupts.
     uint8_t rx_guard = 4U;
@@ -198,6 +206,7 @@ int main(void) {
       }
     }
 
+#ifndef FIXED_VOICE
     // 5. Debounced PUSH button cycles Ch 0 (Red) -> Ch 1 (Yellow) -> Ch 2 (Green).
     bool raw_pressed = jerboa_push_pressed();
     if (raw_pressed == btn_stable) {
@@ -216,6 +225,7 @@ int main(void) {
         }
       }
     }
+#endif
 
     // 6. Smooth amplitude ramp (1 step / 2 ticks = 16 kHz -> <= 15.8 ms full-scale)
     //    to eliminate 50 Hz window-boundary clicks.

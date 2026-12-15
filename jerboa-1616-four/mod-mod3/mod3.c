@@ -56,13 +56,18 @@ enum {
 #define MASK12_MIN_PENTA 0x04A9U // {0,3,5,7,10}
 #define MASK12_MIN_12356 0x018DU // {0,2,3,7,8} (1st, 2nd, b3rd, 5th, b6th of natural minor)
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 6)
 static const uint8_t ARP_MAJ_OFFSETS[4] = {0U, 4U, 7U, 12U};
+#endif
+#if !defined(FIXED_MODE) || (FIXED_MODE == 7)
 static const uint8_t ARP_MIN_OFFSETS[4] = {0U, 3U, 7U, 12U};
+#endif
 
 // Precomputed allowed-semitone table (1 = in active scale+tonic, 0 = excluded)
 // across all 53 chromatic notes (0..52), rebuilt whenever mode or tonic changes.
 static uint8_t g_allowed[MOD3_NUM_SEMITONES];
 
+#ifndef FIXED_MODE
 static uint8_t mode_rgb_on_mask(uint8_t mode) {
   uint8_t mask = PINS_RGB_gm;
   if ((mode & 4U) != 0U) {
@@ -76,6 +81,7 @@ static uint8_t mode_rgb_on_mask(uint8_t mode) {
   }
   return mask;
 }
+#endif
 
 static uint16_t scale_mask12_for_mode(uint8_t mode) {
   if (mode == MODE_MAJOR) {
@@ -109,6 +115,7 @@ static inline uint16_t abs_diff16(uint16_t a, uint16_t b) {
   return (a >= b) ? (uint16_t)(a - b) : (uint16_t)(b - a);
 }
 
+#if !defined(FIXED_MODE) || (FIXED_MODE >= 2 && FIXED_MODE <= 5)
 // Updates tonic (0..11) from 10-bit parameter CV (0..1023) with hysteresis.
 static uint8_t update_tonic_hyst(uint16_t kc10, uint8_t cur_tonic) {
   if (cur_tonic < 12U) {
@@ -124,6 +131,7 @@ static uint8_t update_tonic_hyst(uint16_t kc10, uint8_t cur_tonic) {
   }
   return t;
 }
+#endif
 
 // Fast O(1) nearest-note quantizer in continuous 10-bit ADC voltage space,
 // applying +-2 ADC counts (~10 cents) of hysteresis around midpoint boundaries.
@@ -217,7 +225,14 @@ int main(void) {
   ADC0_MUXPOS = JERBOA_AIN_K;
   ADC0_COMMAND = ADC_STCONV_bm;
 
-  // 7. Initialize mode 1 (Chromatic), scale mask, and UI / trigger / arpeggio state.
+  // 7. Initialize mode, scale mask, and UI / trigger / arpeggio state.
+#ifdef FIXED_MODE
+  const uint8_t mode = (uint8_t)(FIXED_MODE);
+#if FIXED_MODE >= 6
+  bool btn_stable = jerboa_push_pressed();
+  uint16_t debounce_cnt = 0U;
+#endif
+#else
   uint8_t mode = MODE_CHROMATIC;
   uint8_t rgb_on_mask = mode_rgb_on_mask(mode);
   uint16_t blink_tick = 0U;
@@ -225,28 +240,39 @@ int main(void) {
 
   bool btn_stable = jerboa_push_pressed();
   uint16_t debounce_cnt = 0U;
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE >= 2 && FIXED_MODE <= 5)
   uint16_t init_kc = adc_k + adc_c;
   if (init_kc > 1023U) {
     init_kc = 1023U;
   }
   uint8_t tonic = update_tonic_hyst(init_kc, 0xFFU);
+#endif
+#if defined(FIXED_MODE) && (FIXED_MODE >= 2 && FIXED_MODE <= 5)
+  rebuild_allowed_notes(mode, tonic);
+#else
   rebuild_allowed_notes(mode, 0U);
+#endif
 
   uint16_t init_cv = adc_a + adc_b;
   if (init_cv > 1023U) {
     init_cv = 1023U;
   }
-  uint8_t cur_semi = quantize_cv10(init_cv, 0U, true);
+  uint8_t cur_semi = quantize_cv10(init_cv, 0U, (mode == MODE_CHROMATIC) || (mode >= MODE_MAJ_ARP));
   uint8_t prev_out_semi = cur_semi;
 
+#if !defined(FIXED_MODE) || (FIXED_MODE <= 5)
   uint16_t trig_rem = 0U;
   uint8_t trig_gap = 0U;
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE >= 6)
   uint8_t arp_div = 0U;
   uint16_t arp_phase = 0U;
   uint8_t arp_step = 0U;
   bool arp_gate = true;
+#endif
 
   // 8. Start 32.000 kHz periodic timer on TCB0.
   TCB0_CTRLA = 0x00;
@@ -270,6 +296,7 @@ int main(void) {
     jerboa_set_out_l(next_l);
     TCB0_INTFLAGS = TCB_CAPT_bm;
 
+#ifndef FIXED_MODE
     // 2. Flash binary mode number 001..111 on RYG at 2.0 Hz (100 ms ON / 400 ms OFF,
     //    10% PWM duty @ 3.2 kHz while ON).
     if (blink_tick < BLINK_ON_SAMPLES) {
@@ -290,6 +317,7 @@ int main(void) {
     if (blink_tick >= BLINK_PERIOD_SAMPLES) {
       blink_tick = 0U;
     }
+#endif
 
     // 3. Non-blocking 10-bit ADC round-robin: K -> A -> B -> C -> K (8 kHz / ch).
     if ((ADC0_INTFLAGS & ADC_RESRDY_bm) != 0U) {
@@ -314,6 +342,7 @@ int main(void) {
       ADC0_COMMAND = ADC_STCONV_bm;
     }
 
+#ifndef FIXED_MODE
     // 4. Debounce PUSH button (20 ms = 640 ticks) to step modes 1 -> 2 -> ... -> 7 -> 1.
     bool raw_pressed = jerboa_push_pressed();
     if (raw_pressed == btn_stable) {
@@ -347,6 +376,25 @@ int main(void) {
         }
       }
     }
+#elif FIXED_MODE >= 6
+    // In standalone arpeggiator modes, PUSH resets arpeggio to step 0.
+    bool raw_pressed = jerboa_push_pressed();
+    if (raw_pressed == btn_stable) {
+      debounce_cnt = 0U;
+    } else {
+      debounce_cnt++;
+      if (debounce_cnt >= DEBOUNCE_SAMPLES) {
+        debounce_cnt = 0U;
+        btn_stable = raw_pressed;
+        if (btn_stable) {
+          arp_div = 0U;
+          arp_phase = 0U;
+          arp_step = 0U;
+          arp_gate = true;
+        }
+      }
+    }
+#endif
 
     // 5. Compute clamped input CV (A + B) and parameter CV (K + C) in 0..1023.
     uint16_t cv10 = adc_a + adc_b;
@@ -357,9 +405,12 @@ int main(void) {
     if (kc10 > 1023U) {
       kc10 = 1023U;
     }
+    (void)kc10;
 
     // 6. Execute quantizer (Modes 1..5) or arpeggiator (Modes 6..7).
+#if !defined(FIXED_MODE) || (FIXED_MODE <= 5)
     if (mode <= MODE_MIN_12356) {
+#if !defined(FIXED_MODE) || (FIXED_MODE >= 2)
       if (mode >= MODE_MAJOR) {
         uint8_t new_tonic = update_tonic_hyst(kc10, tonic);
         if (new_tonic != tonic) {
@@ -367,6 +418,7 @@ int main(void) {
           rebuild_allowed_notes(mode, tonic);
         }
       }
+#endif
 
       cur_semi = quantize_cv10(cv10, cur_semi, mode == MODE_CHROMATIC);
       next_dac = SEMI_DAC8[cur_semi];
@@ -388,7 +440,13 @@ int main(void) {
       } else {
         next_l = false;
       }
-    } else {
+    }
+#endif
+#if !defined(FIXED_MODE)
+    else
+#endif
+#if !defined(FIXED_MODE) || (FIXED_MODE >= 6)
+    {
       // Modes 6 & 7: Major / Minor Arpeggiator (root quantized chromatically from A + B).
       cur_semi = quantize_cv10(cv10, cur_semi, true);
 
@@ -406,7 +464,13 @@ int main(void) {
         arp_phase = next_phase;
       }
 
+#if defined(FIXED_MODE) && (FIXED_MODE == 6)
+      uint8_t off = ARP_MAJ_OFFSETS[arp_step];
+#elif defined(FIXED_MODE) && (FIXED_MODE == 7)
+      uint8_t off = ARP_MIN_OFFSETS[arp_step];
+#else
       uint8_t off = (mode == MODE_MAJ_ARP) ? ARP_MAJ_OFFSETS[arp_step] : ARP_MIN_OFFSETS[arp_step];
+#endif
       uint8_t out_s = (uint8_t)(cur_semi + off);
       if (out_s > MOD3_MAX_SEMITONE) {
         out_s = (uint8_t)(out_s - 12U);
@@ -414,6 +478,8 @@ int main(void) {
       next_dac = SEMI_DAC8[out_s];
       next_l = arp_gate;
       prev_out_semi = out_s;
+      (void)prev_out_semi;
     }
+#endif
   }
 }

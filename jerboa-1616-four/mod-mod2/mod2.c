@@ -43,8 +43,10 @@ enum {
   MODE_SAMPHOLD = 5, // 101 (Red + Green)
   MODE_SLEW     = 6, // 110 (Red + Yellow)
   MODE_JESU     = 7, // 111 (Red + Yellow + Green)
+  MODE_VCA_2Q   = 8, // Single-purpose 2-Quadrant Unsigned VCA (-DFIXED_MODE=8)
 };
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 0) || (FIXED_MODE == 2)
 static uint8_t g_buf[ECHO_BUF_LEN];
 
 static void clear_audio_buf_midscale(void) {
@@ -52,10 +54,12 @@ static void clear_audio_buf_midscale(void) {
     g_buf[i] = 128U;
   }
 }
+#endif
 
 // ---------------------------------------------------------------------------
 // Mode 1: RC4 Pseudo-Random Byte Generator (from jerboa-attiny85 random.h)
 // ---------------------------------------------------------------------------
+#if !defined(FIXED_MODE) || (FIXED_MODE == 1)
 static uint8_t g_rc4_state[256];
 static uint8_t g_rc4_x;
 static uint8_t g_rc4_y;
@@ -92,11 +96,13 @@ static uint8_t rc4_next_byte(void) {
   g_rc4_y = y;
   return g_rc4_state[(uint8_t)(sx + sy)];
 }
+#endif
 
 // ---------------------------------------------------------------------------
 // Lookup Tables for Mode 2 (VCF), Mode 4 (ADSR Envelope), and Mode 6 (Slew)
 // ---------------------------------------------------------------------------
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 2)
 // Exponential tap spacing n (128..1) for the 8-tap [+1,+2,+2,+1,-1,-2,-2,-1]
 // wavelet bandpass VCF @ 32 kHz (resonant peak = 32000 / (8*n) = 31.25 Hz .. 4000 Hz).
 static const uint8_t VCF_TAP_STEP[64] = {
@@ -105,21 +111,27 @@ static const uint8_t VCF_TAP_STEP[64] = {
      10,  10,   9,   8,  8,  7,  6,  6,  5,  5,  5,  4,  4,  4,  3,  3,
       3,   3,   2,   2,  2,  2,  2,  2,  1,  1,  1,  1,  1,  1,  1,  1,
 };
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 4)
 // Attack increment per 32 kHz tick (0..65535 full-scale):
 //   idx 0 (~10 ms), idx 6 (~50 ms, matching mod-env-basic), idx 15 (~410 ms).
 static const uint16_t ENV_ATTACK_STEP[16] = {
     205U, 150U, 112U, 84U, 64U, 50U, 41U, 32U,
     25U,  19U,  15U,  12U,  9U,  7U,  6U,  5U,
 };
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 6)
 // Maximum 8.8 fixed-point slew change per 32 kHz tick (full-scale = 65280):
 //   idx 0 = 3 (~680 ms glide) -> idx 7 = 96 (~21 ms) -> idx 15 = 8192 (0.25 ms).
 static const uint16_t SLEW_MAX_DELTA16[16] = {
     3U,   5U,   9U,    16U,   28U,   52U,   96U,   176U,
     320U, 576U, 1024U, 1792U, 2816U, 4352U, 6144U, 8192U,
 };
+#endif
 
+#ifndef FIXED_MODE
 // Active-low PORTC bit pattern (bits 1..3) for mode 0..7 binary [R=4, Y=2, G=1].
 static uint8_t mode_rgb_on_mask(uint8_t mode) {
   uint8_t mask = PINS_RGB_gm; // 1 = OFF (so mode 0 = 000 keeps all 3 OFF)
@@ -134,6 +146,7 @@ static uint8_t mode_rgb_on_mask(uint8_t mode) {
   }
   return mask;
 }
+#endif
 
 static inline uint8_t adc_read8(void) {
   uint8_t lo = ADC0_RESL;
@@ -193,9 +206,20 @@ int main(void) {
   ADC0_COMMAND = ADC_STCONV_bm;
 
   // 7. Initialize shared audio buffer, RC4 PRNG, and per-mode states.
+#if !defined(FIXED_MODE) || (FIXED_MODE == 0) || (FIXED_MODE == 2)
   clear_audio_buf_midscale();
+#endif
+#if !defined(FIXED_MODE) || (FIXED_MODE == 1)
   rc4_init();
+#endif
 
+#ifdef FIXED_MODE
+  const uint8_t mode = (uint8_t)(FIXED_MODE);
+#if FIXED_MODE == 7
+  bool btn_stable = jerboa_push_pressed();
+  uint16_t debounce_cnt = 0;
+#endif
+#else
   uint8_t mode = MODE_ECHO; // Start in Mode 0 (000: Echo)
   uint8_t rgb_on_mask = mode_rgb_on_mask(mode);
   uint16_t blink_tick = 0;
@@ -203,30 +227,44 @@ int main(void) {
 
   bool btn_stable = jerboa_push_pressed();
   uint16_t debounce_cnt = 0;
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 0)
   // Mode 0 (Echo) state
   uint16_t echo_pos = 0;
   uint8_t echo_stretch = 0;
   uint8_t echo_out = 128U;
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 1)
   // Mode 1 (Random) state
   uint16_t rand_wait = 0;
   uint8_t rand_val = rc4_next_byte();
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 2)
   // Mode 2 (VCF) state
   uint16_t vcf_pos = 0;
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 4)
   // Mode 4 (ADSR Envelope) state: 0=Idle/Release, 1=Attack, 2=Decay/Sustain
   uint8_t env_phase = 0;
   uint16_t env16 = 0;
   bool env_prev_gate = false;
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 5)
   // Mode 5 (Sample-Hold) state
   uint8_t hold_val = in_a;
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 6)
   // Mode 6 (Slew) state (8.8 fixed-point)
   uint16_t slew16 = (uint16_t)in_a << 8;
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 7)
   // Mode 7 (Jesu) state
   uint16_t jesu_phase = 0;
   uint8_t jesu_div = 0;
@@ -234,6 +272,7 @@ int main(void) {
   uint8_t jesu_dac = JESU_TABLE[0];
   bool jesu_gate = true;
   bool jesu_first = true;
+#endif
 
   // 8. Start 32.000 kHz periodic timer on TCB0.
   TCB0_CTRLA = 0x00;
@@ -257,6 +296,7 @@ int main(void) {
     jerboa_set_out_l(next_l);
     TCB0_INTFLAGS = TCB_CAPT_bm;
 
+#ifndef FIXED_MODE
     // Flash binary mode number 000..111 on RYG at 2.0 Hz (100 ms ON = ticks 0..3199,
     // 400 ms OFF = ticks 3200..15999), using 10% PWM duty (1/10 @ 3.2 kHz) while ON.
     if (blink_tick < BLINK_ON_SAMPLES) {
@@ -277,6 +317,7 @@ int main(void) {
     if (blink_tick >= BLINK_PERIOD_SAMPLES) {
       blink_tick = 0;
     }
+#endif
 
     // Non-blocking ADC round-robin: K -> A -> B -> K.
     if (ADC0_INTFLAGS & ADC_RESRDY_bm) {
@@ -296,7 +337,10 @@ int main(void) {
       }
       ADC0_COMMAND = ADC_STCONV_bm;
     }
+    (void)in_a;
+    (void)in_b;
 
+#ifndef FIXED_MODE
     // Debounce PUSH button (20 ms = 640 ticks) to step modes 0 -> 1 -> ... -> 7 -> 0.
     bool raw_pressed = jerboa_push_pressed();
     if (raw_pressed == btn_stable) {
@@ -338,9 +382,30 @@ int main(void) {
         }
       }
     }
+#elif FIXED_MODE == 7
+    // In standalone single/jesu.hex, PUSH restarts Jesu from note 0.
+    bool raw_pressed = jerboa_push_pressed();
+    if (raw_pressed == btn_stable) {
+      debounce_cnt = 0;
+    } else {
+      debounce_cnt++;
+      if (debounce_cnt >= DEBOUNCE_SAMPLES) {
+        debounce_cnt = 0;
+        btn_stable = raw_pressed;
+        if (btn_stable) {
+          jesu_phase = 0;
+          jesu_div = 0;
+          jesu_idx = 0;
+          jesu_gate = true;
+          jesu_first = true;
+        }
+      }
+    }
+#endif
 
-    // Execute active synthesis/processing mode (0..7).
+    // Execute active synthesis/processing mode (0..8).
     switch (mode) {
+#if !defined(FIXED_MODE) || (FIXED_MODE == 0)
     case MODE_ECHO: {
       // Digital feedback delay line (1,500 samples @ 32 kHz -> 46.9 ms .. 1.50 s):
       //   stretch n = 1..32 controlled by K (+ B).
@@ -365,7 +430,9 @@ int main(void) {
       next_l = (echo_pos < (ECHO_BUF_LEN >> 3));
       break;
     }
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 1)
     case MODE_RANDOM: {
       // K <= 32 runs at full 32 kHz white noise; higher K slows down to ~48 Hz S&H noise.
       uint16_t wait_limit = 0;
@@ -383,7 +450,9 @@ int main(void) {
       next_l = (rand_val > 240U);
       break;
     }
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 2)
     case MODE_VCF: {
       // Wavelet bandpass convolution VCF (from jerboa-attiny85 mod-vcf):
       //   8-tap kernel [+1, +2, +2, +1, -1, -2, -2, -1] spaced by n = 128..1
@@ -425,7 +494,9 @@ int main(void) {
       next_l = (z > 0);
       break;
     }
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 3)
     case MODE_VCA_4Q: {
       // 4-quadrant (ring modulator / bipolar) VCA: audio on A, signed gain (B - K).
       int16_t a = (int16_t)in_a - 128;
@@ -440,7 +511,9 @@ int main(void) {
       next_l = (z > 0);
       break;
     }
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 4)
     case MODE_ENVELOPE: {
       // ADSR Envelope Generator (mod-env-basic + K speed control):
       //   B > 128 = Gate, K = ADR duration, Sustain = 1/4 amplitude (64 / 255).
@@ -492,7 +565,9 @@ int main(void) {
       next_l = gate;
       break;
     }
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 5)
     case MODE_SAMPHOLD: {
       // Sample-and-Hold / Track-and-Hold (mod-gate-hold):
       //   Samples A onto F when (B + K) >= 0xE0; holds otherwise (L HIGH while holding).
@@ -506,7 +581,9 @@ int main(void) {
       next_dac = hold_val;
       break;
     }
+#endif
 
+#if !defined(FIXED_MODE) || (FIXED_MODE == 6)
     case MODE_SLEW: {
       // Slew limiter / portamento (mod-slew):
       //   Slews F toward A at rate set by K (+ B); L HIGH whenever slew-limited.
@@ -540,8 +617,30 @@ int main(void) {
       next_l = slewing;
       break;
     }
+#endif
 
-    default: { // MODE_JESU (7)
+#if defined(FIXED_MODE) && (FIXED_MODE == 8)
+    case MODE_VCA_2Q: {
+      // 2-quadrant (unsigned / envelope) VCA:
+      //   Audio on A (centered at 128), unsigned gain g = clamp(B + K - 4, 0, 255).
+      //   When K=0 and B=0, g=0 (dead silent); ADSR envelope on B opens the VCA
+      //   from 0..100%, or K manually biases / opens the gain.
+      int16_t a = (int16_t)in_a - 128;
+      int16_t g = (int16_t)in_b + (int16_t)in_k - 4;
+      if (g < 0) {
+        g = 0;
+      } else if (g > 255) {
+        g = 255;
+      }
+      int16_t z = (int16_t)((a * g + 128) >> 8);
+      next_dac = (uint8_t)(128 + z);
+      next_l = (z > 0);
+      break;
+    }
+#endif
+
+    default: {
+#if !defined(FIXED_MODE) || (FIXED_MODE == 7)
       // Bach "Jesu, Joy of Man's Desiring" 1V/oct CV (4.34V ref) on F + 75% gate on L.
       if (jesu_first) {
         jesu_first = false;
@@ -569,6 +668,7 @@ int main(void) {
       }
       next_dac = jesu_dac;
       next_l = jesu_gate;
+#endif
       break;
     }
     }

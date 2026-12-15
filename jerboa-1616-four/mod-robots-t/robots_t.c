@@ -28,6 +28,7 @@
 
 #define ROBOTS_TOTAL_BYTES (ROBOTS_FRAME_COUNT * 9U)
 
+#ifndef NO_RGB_LEDS
 static uint8_t active_rgb_mask(uint8_t a0, uint8_t a1, uint8_t a2) {
   uint8_t mask = PINS_RGB_gm; // 1 = OFF (active-low LEDs)
   if (a0 >= 8U) {
@@ -41,6 +42,7 @@ static uint8_t active_rgb_mask(uint8_t a0, uint8_t a1, uint8_t a2) {
   }
   return mask;
 }
+#endif
 
 int main(void) {
   // 1. Full 20.000 MHz CLK_CPU & CLK_PER.
@@ -88,8 +90,10 @@ int main(void) {
   uint8_t tx_pkt[11];
   uint8_t tx_pos = 11U;
 
+#ifndef NO_RGB_LEDS
   uint8_t rgb_on_mask = PINS_RGB_gm;
   uint8_t rgb_pwm = 0;
+#endif
   bool frame_loud = false;
 
   bool btn_stable = jerboa_push_pressed();
@@ -112,7 +116,9 @@ int main(void) {
       uint8_t a0 = tx_pkt[3];
       uint8_t a1 = tx_pkt[6];
       uint8_t a2 = tx_pkt[9];
+#ifndef NO_RGB_LEDS
       rgb_on_mask = active_rgb_mask(a0, a1, a2);
+#endif
       frame_loud = (a0 >= 20U) || (a1 >= 20U) || (a2 >= 20U);
 
       byte_off += 9U;
@@ -128,9 +134,10 @@ int main(void) {
     }
 
     // 3. Visual indicators: pulse white L LED during first 4 ms of active frames,
-    //    and drive R/Y/G LEDs at 10% PWM brightness (3.2 kHz).
+    //    and drive R/Y/G LEDs at 10% PWM brightness (3.2 kHz) unless NO_RGB_LEDS.
     jerboa_set_out_l(frame_loud && (win_tick < 128U));
 
+#ifndef NO_RGB_LEDS
     if (rgb_pwm == 0U) {
       VPORTC_OUT = (VPORTC_OUT & (uint8_t)~PINS_RGB_gm) | rgb_on_mask;
     } else if (rgb_pwm == 1U) {
@@ -140,6 +147,7 @@ int main(void) {
     if (rgb_pwm >= RGB_PWM_PERIOD) {
       rgb_pwm = 0U;
     }
+#endif
 
     // 4. Advance 20 ms window counter (0..639).
     win_tick++;
