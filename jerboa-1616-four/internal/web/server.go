@@ -23,6 +23,9 @@ import (
 //go:embed ui.html
 var uiHTML []byte
 
+//go:embed canvas.html
+var canvasHTML []byte
+
 // TargetStatus reports the live state of one ATtiny1616 slot (X, Y, Z, T, or D).
 type TargetStatus struct {
 	Target             string     `json:"target"`
@@ -36,16 +39,18 @@ type TargetStatus struct {
 	Unlocked           bool       `json:"unlocked"`
 	FlashBlank         bool       `json:"flashBlank"`
 	DetectedFirmwareID string     `json:"detectedFirmwareId"` // "" if blank or unknown custom image
+	DetectedShortTitle string     `json:"detectedShortTitle,omitempty"`
 	DetectedTitle      string     `json:"detectedTitle"`
 	Error              string     `json:"error,omitempty"`
 }
 
 // BoardStatus describes one discovered jerboa-1616-four board attached via USB.
 type BoardStatus struct {
-	Port        string         `json:"port"`        // Canonical OS port path (resolved symlink if possible)
-	AliasPort   string         `json:"aliasPort"`   // Original discovery path (e.g. /dev/serial/by-id/...) if different
-	BoardID     string         `json:"boardId"`     // Deterministic hardware ID derived from 5x ATtiny1616 serials
-	Baud        uint           `json:"baud"`        // SerialUPDI baud rate (230400)
+	Port        string         `json:"port"`               // Canonical OS port path (resolved symlink if possible)
+	AliasPort   string         `json:"aliasPort"`          // Original discovery path (e.g. /dev/serial/by-id/...) if different
+	BoardID     string         `json:"boardId"`            // Deterministic hardware ID derived from 5x ATtiny1616 serials
+	DSerialHex  string         `json:"dSerialHex"`         // Factory 80-bit serial of Display MCU D (used for left-to-right board sort)
+	Baud        uint           `json:"baud"`               // SerialUPDI baud rate (230400)
 	ScanMs      int64          `json:"scanMs"`      // Total scan duration in milliseconds
 	ScannedAt   string         `json:"scannedAt"`   // RFC3339 timestamp
 	Targets     []TargetStatus `json:"targets"`     // Ordered X, Y, Z, T, D
@@ -78,9 +83,10 @@ type ProgramRequest struct {
 
 // ProgramTargetResult summarizes the outcome of flashing one ATtiny1616 target.
 type ProgramTargetResult struct {
-	Target        string `json:"target"`
-	FirmwareID    string `json:"firmwareId"`
-	FirmwareTitle string `json:"firmwareTitle"`
+	Target             string `json:"target"`
+	FirmwareID         string `json:"firmwareId"`
+	FirmwareShortTitle string `json:"firmwareShortTitle"`
+	FirmwareTitle      string `json:"firmwareTitle"`
 	Bytes         int    `json:"bytes"`
 	DurationMs    int64  `json:"durationMs"`
 	Verified      bool   `json:"verified"`
@@ -205,8 +211,8 @@ func (s *Server) ListenAndServe() error {
 	} else if !strings.HasPrefix(addr, "http://") && !strings.HasPrefix(addr, "https://") {
 		displayURL = "http://" + addr
 	}
-	s.logger.Printf("jerboa web programmer listening on %s (%s) — %d firmware images in catalog",
-		addr, displayURL, len(s.cat.Entries))
+	s.logger.Printf("jerboa web programmer listening on %s (Canvas: %s  |  Expert: %s/expert) — %d firmware images",
+		addr, displayURL, strings.TrimRight(displayURL, "/"), len(s.cat.Entries))
 	if s.cfg.PinnedPort != "" {
 		s.logger.Printf("pinned serial port: %s @ %d 8E2", s.cfg.PinnedPort, s.cfg.Baud)
 	}
@@ -231,15 +237,31 @@ func (s *Server) portMutex(portPath string) *sync.Mutex {
 }
 
 func (s *Server) routes() {
-	s.mux.HandleFunc("/", s.handleIndex)
+	s.mux.HandleFunc("/", s.handleCanvas)
+	s.mux.HandleFunc("/canvas", s.handleCanvas)
+	s.mux.HandleFunc("/expert", s.handleExpert)
 	s.mux.HandleFunc("/api/catalog", s.handleCatalog)
 	s.mux.HandleFunc("/api/boards", s.handleBoards)
 	s.mux.HandleFunc("/api/program", s.handleProgram)
 	s.mux.HandleFunc("/api/identify", s.handleIdentify)
 }
 
-func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
+func (s *Server) handleCanvas(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" && r.URL.Path != "/canvas" {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(canvasHTML)
+}
+
+func (s *Server) handleExpert(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/expert" {
 		http.NotFound(w, r)
 		return
 	}
@@ -309,8 +331,36 @@ func (s *Server) handleBoards(w http.ResponseWriter, r *http.Request) {
 			})
 			continue
 		}
+		if o.board.DSerialHex == "" {
+			o.board.DSerialHex = extractBoardDSerial(o.board)
+		} else {
+			o.board.DSerialHex = strings.ToUpper(strings.TrimSpace(o.board.DSerialHex))
+		}
+		for ti := range o.board.Targets {
+			ts := &o.board.Targets[ti]
+			if ts.DetectedShortTitle == "" {
+				ts.DetectedShortTitle = shortTitleForTarget(s.cat, *ts)
+			}
+		}
 		resp.Boards = append(resp.Boards, o.board)
 	}
+
+	// Order boards left-to-right ascending by the factory 80-bit serial number
+	// of each board's "D" ATtiny1616 chip (with deterministic fallback if D is unavailable).
+	sort.Slice(resp.Boards, func(i, j int) bool {
+		di := resp.Boards[i].DSerialHex
+		dj := resp.Boards[j].DSerialHex
+		if (di != "") != (dj != "") {
+			return di != ""
+		}
+		if di != dj {
+			return di < dj
+		}
+		if resp.Boards[i].BoardID != resp.Boards[j].BoardID {
+			return resp.Boards[i].BoardID < resp.Boards[j].BoardID
+		}
+		return resp.Boards[i].Port < resp.Boards[j].Port
+	})
 
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -566,8 +616,12 @@ func (d *SerialUPDIDriver) ScanBoard(dp DiscoveredPort, baud uint, cat *Catalog)
 
 		if err := inspectAndFingerprintTarget(client, cat, &ts); err != nil {
 			ts.Error = err.Error()
+			ts.DetectedShortTitle = "UPDI Error"
 		} else {
 			validMCUs++
+			if t == mux.TargetD && ts.SerialHex != "" {
+				bs.DSerialHex = ts.SerialHex
+			}
 			serialConcat.WriteString(string(t))
 			serialConcat.WriteString(":")
 			serialConcat.WriteString(ts.SerialHex)
@@ -647,6 +701,7 @@ func inspectAndFingerprintTarget(client *updi.Client, cat *Catalog, ts *TargetSt
 	} else {
 		ts.DetectedTitle = "Custom / Unknown Firmware"
 	}
+	ts.DetectedShortTitle = shortTitleForTarget(cat, *ts)
 	return nil
 }
 
@@ -669,10 +724,11 @@ func (d *SerialUPDIDriver) ProgramTargets(portPath string, baud uint, items []Re
 	for _, item := range items {
 		tStart := time.Now()
 		res := ProgramTargetResult{
-			Target:        string(item.Target),
-			FirmwareID:    item.Entry.ID,
-			FirmwareTitle: item.Entry.Title,
-			Bytes:         len(item.Image),
+			Target:             string(item.Target),
+			FirmwareID:         item.Entry.ID,
+			FirmwareShortTitle: item.Entry.ShortTitle,
+			FirmwareTitle:      item.Entry.Title,
+			Bytes:              len(item.Image),
 		}
 
 		err := programSingleTarget(sel, client, item, &res)
@@ -834,6 +890,33 @@ func targetSlotPosition(t mux.Target) string {
 	default:
 		return ""
 	}
+}
+
+func extractBoardDSerial(b BoardStatus) string {
+	for _, ts := range b.Targets {
+		if ts.Target == string(mux.TargetD) && ts.SerialHex != "" {
+			return strings.ToUpper(strings.TrimSpace(ts.SerialHex))
+		}
+	}
+	return ""
+}
+
+func shortTitleForTarget(cat *Catalog, ts TargetStatus) string {
+	if ts.Error != "" {
+		return "UPDI Error"
+	}
+	if ts.FlashBlank {
+		return "Blank"
+	}
+	if ts.DetectedFirmwareID != "" {
+		if cat != nil {
+			if entry, ok := cat.Lookup(ts.DetectedFirmwareID); ok && entry.ShortTitle != "" {
+				return entry.ShortTitle
+			}
+		}
+		return ts.DetectedFirmwareID
+	}
+	return "Custom"
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

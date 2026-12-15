@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Jerboa-1616-Four // Modular Synth Web Programmer</title>
+  <title>Jerboa-1616-Four // Expert Mode Web Programmer</title>
   <style>
     :root {
       --bg: #0e1116;
@@ -72,6 +72,39 @@
     .brand-sub {
       color: var(--text-dim);
       font-size: 0.88rem;
+    }
+
+    .mode-pill {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #ffd166;
+      background: rgba(224, 159, 62, 0.14);
+      border: 1px solid rgba(224, 159, 62, 0.38);
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+
+    a.btn-link {
+      font-family: inherit;
+      font-size: 0.88rem;
+      border-radius: 6px;
+      cursor: pointer;
+      border: 1px solid rgba(76, 201, 240, 0.4);
+      background: #212836;
+      color: var(--accent);
+      padding: 7px 13px;
+      font-weight: 600;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.12s, border-color 0.12s;
+    }
+
+    a.btn-link:hover {
+      background: #2a3345;
+      border-color: var(--accent);
     }
 
     .top-actions {
@@ -567,9 +600,11 @@
   <header class="topbar">
     <div class="brand">
       <span class="brand-mark">JERBOA-1616-FOUR</span>
+      <span class="mode-pill">EXPERT MODE</span>
       <span class="brand-sub" id="subtitle">USB SerialUPDI Multi-Board Synth Programmer</span>
     </div>
     <div class="top-actions">
+      <a class="btn-link" href="/">&larr; Canvas Mode</a>
       <button id="btn-rescan" type="button" onclick="scanBoards()">Rescan USB Boards</button>
       <button id="btn-program-all" class="btn-amber" type="button" disabled onclick="programAllChanged()">
         Program All Changed (0)
@@ -730,7 +765,7 @@
         }
 
         const sub = document.getElementById("subtitle");
-        sub.textContent = `${state.boards.length} board(s) connected • ${state.catalog.length} embedded firmwares`;
+        sub.textContent = `${state.boards.length} board(s) ordered by D serial • ${state.catalog.length} embedded firmwares`;
         logMsg(`Scan complete: found ${state.boards.length} jerboa-1616-four board(s).`, "ok");
         render();
       } catch (err) {
@@ -810,6 +845,7 @@
                 if (slot) {
                   slot.flashBlank = false;
                   slot.detectedFirmwareId = r.firmwareId;
+                  slot.detectedShortTitle = r.firmwareShortTitle || slot.detectedShortTitle;
                   slot.detectedTitle = r.firmwareTitle;
                   slot.error = "";
                   state.selected[port][r.target] = r.firmwareId;
@@ -1044,6 +1080,7 @@
             <div class="board-title-group">
               <span class="board-id-badge">Board #${index + 1} • ${escapeHtml(board.boardId)}</span>
               <span class="port-pill">${escapeHtml(board.port)}</span>
+              ${board.dSerialHex ? `<span class="meta-dim">D SN: ${escapeHtml(board.dSerialHex)}</span>` : ""}
               ${board.aliasPort ? `<span class="meta-dim">(${escapeHtml(board.aliasPort)})</span>` : ""}
               <span class="meta-dim">${board.baud} 8E2 • scanned in ${board.scanMs} ms</span>
             </div>

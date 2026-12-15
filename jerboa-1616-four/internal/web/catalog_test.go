@@ -26,6 +26,17 @@ func TestCatalogLoadsAndUniqueFingerprints(t *testing.T) {
 		t.Fatalf("expected 36 catalog entries (25 single + 11 root), got %d", len(cat.Entries))
 	}
 
+	// Verify every catalog entry has a concise ShortTitle sized for the 1500x800 Canvas UI.
+	for _, e := range cat.Entries {
+		st := strings.TrimSpace(e.ShortTitle)
+		if st == "" {
+			t.Fatalf("catalog entry %s has empty ShortTitle", e.ID)
+		}
+		if len(st) > 22 {
+			t.Fatalf("catalog entry %s ShortTitle %q is too long (%d chars > 22)", e.ID, st, len(st))
+		}
+	}
+
 	// Verify every preset references valid catalog entries compatible with each target.
 	for _, p := range cat.Presets {
 		for _, tgt := range mux.AllTargets {
@@ -86,14 +97,21 @@ type mockBoardDriver struct {
 	mu          sync.Mutex
 	ports       []string
 	boardIDs    map[string]string
+	dSerials    map[string]string
 	flashByPort map[string]map[mux.Target][]byte
 	identified  []string
 }
 
 func newMockBoardDriver(cat *Catalog) *mockBoardDriver {
 	d := &mockBoardDriver{
-		ports:       []string{"/dev/mockUSB0", "/dev/mockUSB1"},
-		boardIDs:    map[string]string{"/dev/mockUSB0": "J1616-AAA111", "/dev/mockUSB1": "J1616-BBB222"},
+		// Deliberately give mockUSB0 a HIGHER D-chip serial than mockUSB1 so tests verify
+		// that /api/boards sorts left-to-right by D's serial number rather than port name!
+		ports:    []string{"/dev/mockUSB0", "/dev/mockUSB1"},
+		boardIDs: map[string]string{"/dev/mockUSB0": "J1616-EF8B02", "/dev/mockUSB1": "J1616-13B559"},
+		dSerials: map[string]string{
+			"/dev/mockUSB0": "3054304C493227FF1422",
+			"/dev/mockUSB1": "3054304C493227931B41",
+		},
 		flashByPort: make(map[string]map[mux.Target][]byte),
 	}
 	for _, p := range d.ports {
@@ -158,6 +176,10 @@ func (m *mockBoardDriver) ScanBoard(dp DiscoveredPort, baud uint, cat *Catalog) 
 				title = "Custom"
 			}
 		}
+		ser := fmt.Sprintf("0102030405060708090%d", idx)
+		if t == mux.TargetD && m.dSerials[dp.Port] != "" {
+			ser = m.dSerials[dp.Port]
+		}
 		bs.Targets = append(bs.Targets, TargetStatus{
 			Target:             string(t),
 			Role:               targetSlotRole(t),
@@ -165,7 +187,7 @@ func (m *mockBoardDriver) ScanBoard(dp DiscoveredPort, baud uint, cat *Catalog) 
 			Position:           targetSlotPosition(t),
 			DeviceName:         "ATtiny1616",
 			SiliconRev:         "B",
-			SerialHex:          fmt.Sprintf("0102030405060708090%d", idx),
+			SerialHex:          ser,
 			Unlocked:           true,
 			FlashBlank:         blank,
 			DetectedFirmwareID: fwID,
@@ -188,12 +210,13 @@ func (m *mockBoardDriver) ProgramTargets(portPath string, baud uint, items []Res
 		// Page-level overwrite without full chip erase (matches real WriteFlash!):
 		copy(tMap[it.Target][it.BaseOffset:], padded)
 		results = append(results, ProgramTargetResult{
-			Target:        string(it.Target),
-			FirmwareID:    it.Entry.ID,
-			FirmwareTitle: it.Entry.Title,
-			Bytes:         len(it.Image),
-			DurationMs:    12,
-			Verified:      true,
+			Target:             string(it.Target),
+			FirmwareID:         it.Entry.ID,
+			FirmwareShortTitle: it.Entry.ShortTitle,
+			FirmwareTitle:      it.Entry.Title,
+			Bytes:              len(it.Image),
+			DurationMs:         12,
+			Verified:           true,
 		})
 	}
 	return results, nil
@@ -230,18 +253,35 @@ func TestWebServerAPIEndToEnd(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	// 1. GET / serves HTML UI.
-	res, err := http.Get(ts.URL + "/")
-	if err != nil {
-		t.Fatalf("GET /: %v", err)
+	// 1. GET / and GET /canvas serve the 1500x800 Canvas web mode; GET /expert serves Expert web mode.
+	for _, route := range []string{"/", "/canvas"} {
+		res, err := http.Get(ts.URL + route)
+		if err != nil {
+			t.Fatalf("GET %s: %v", route, err)
+		}
+		htmlBytes, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK ||
+			!bytes.Contains(htmlBytes, []byte("CANVAS MODE")) ||
+			!bytes.Contains(htmlBytes, []byte(`width="1500"`)) ||
+			!bytes.Contains(htmlBytes, []byte(`height="800"`)) {
+			t.Fatalf("unexpected GET %s response: status=%d len=%d", route, res.StatusCode, len(htmlBytes))
+		}
 	}
-	htmlBytes, _ := io.ReadAll(res.Body)
+	res, err := http.Get(ts.URL + "/expert")
+	if err != nil {
+		t.Fatalf("GET /expert: %v", err)
+	}
+	expertBytes, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	if res.StatusCode != http.StatusOK || !bytes.Contains(htmlBytes, []byte("JERBOA-1616-FOUR")) {
-		t.Fatalf("unexpected GET / response: status=%d len=%d", res.StatusCode, len(htmlBytes))
+	if res.StatusCode != http.StatusOK ||
+		!bytes.Contains(expertBytes, []byte("EXPERT MODE")) ||
+		!bytes.Contains(expertBytes, []byte("Canvas Mode")) {
+		t.Fatalf("unexpected GET /expert response: status=%d len=%d", res.StatusCode, len(expertBytes))
 	}
 
-	// 2. GET /api/boards discovers both mock boards and fingerprints active Flash.
+	// 2. GET /api/boards discovers both mock boards, orders them ascending by D serial
+	//    (/dev/mockUSB1 with ...931B41 BEFORE /dev/mockUSB0 with ...FF1422), and populates ShortTitle.
 	res, err = http.Get(ts.URL + "/api/boards")
 	if err != nil {
 		t.Fatalf("GET /api/boards: %v", err)
@@ -254,11 +294,19 @@ func TestWebServerAPIEndToEnd(t *testing.T) {
 	if len(boardsResp.Boards) != 2 {
 		t.Fatalf("expected 2 boards, got %d", len(boardsResp.Boards))
 	}
-	if boardsResp.Boards[0].Targets[3].DetectedFirmwareID != "mod3.hex" {
-		t.Fatalf("Board 0 [T] detected %q, want mod3.hex", boardsResp.Boards[0].Targets[3].DetectedFirmwareID)
+	if boardsResp.Boards[0].Port != "/dev/mockUSB1" || boardsResp.Boards[1].Port != "/dev/mockUSB0" {
+		t.Fatalf("expected D-serial board order [mockUSB1, mockUSB0], got [%s (%s), %s (%s)]",
+			boardsResp.Boards[0].Port, boardsResp.Boards[0].DSerialHex,
+			boardsResp.Boards[1].Port, boardsResp.Boards[1].DSerialHex)
 	}
-	if !boardsResp.Boards[1].Targets[0].FlashBlank {
-		t.Fatalf("Board 1 [X] expected blank flash initially")
+	if !boardsResp.Boards[0].Targets[0].FlashBlank || boardsResp.Boards[0].Targets[0].DetectedShortTitle != "Blank" {
+		t.Fatalf("Board 0 (mockUSB1) [X] expected blank flash, got %+v", boardsResp.Boards[0].Targets[0])
+	}
+	if boardsResp.Boards[1].Targets[3].DetectedFirmwareID != "mod3.hex" ||
+		boardsResp.Boards[1].Targets[3].DetectedShortTitle != "mod3 (7-Mode)" {
+		t.Fatalf("Board 1 (mockUSB0) [T] detected (%q, %q), want (mod3.hex, mod3 (7-Mode))",
+			boardsResp.Boards[1].Targets[3].DetectedFirmwareID,
+			boardsResp.Boards[1].Targets[3].DetectedShortTitle)
 	}
 
 	// 3. Reject incompatible target/role (e.g. flashing scope.hex onto voice channel X).
@@ -295,11 +343,11 @@ func TestWebServerAPIEndToEnd(t *testing.T) {
 	}
 	_ = json.NewDecoder(res.Body).Decode(&boardsResp)
 	res.Body.Close()
-	if got := boardsResp.Boards[0].Targets[3].DetectedFirmwareID; got != "single/vca_2q.hex" {
-		t.Fatalf("Board 0 [T] after overwrite detected %q, want single/vca_2q.hex", got)
+	if got := boardsResp.Boards[1].Targets[3].DetectedFirmwareID; got != "single/vca_2q.hex" {
+		t.Fatalf("Board 1 (mockUSB0) [T] after overwrite detected %q, want single/vca_2q.hex", got)
 	}
-	if got := boardsResp.Boards[0].Targets[4].DetectedFirmwareID; got != "single/idle.hex" {
-		t.Fatalf("Board 0 [D] after overwrite detected %q, want single/idle.hex", got)
+	if got := boardsResp.Boards[1].Targets[4].DetectedFirmwareID; got != "single/idle.hex" {
+		t.Fatalf("Board 1 (mockUSB0) [D] after overwrite detected %q, want single/idle.hex", got)
 	}
 
 	// 5. POST /api/identify walks LEDs cleanly.

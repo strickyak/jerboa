@@ -45,6 +45,7 @@ type PinDoc struct {
 // FirmwareEntry describes one selectable firmware image in the catalog.
 type FirmwareEntry struct {
 	ID         string     `json:"id"`         // Relative .hex path, e.g. "single/vcf.hex" or "scope.hex"
+	ShortTitle string     `json:"shortTitle"` // Concise label for 1500x800 Canvas regions & sidebar tiles
 	Title      string     `json:"title"`      // Human-friendly dropdown label
 	Category   string     `json:"category"`   // <optgroup> heading
 	Role       TargetRole `json:"role"`       // "voice", "display", or "any"
@@ -244,6 +245,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		// -----------------------------------------------------------------
 		{
 			ID:         "quint.hex",
+			ShortTitle: "Quint (5-Mode)",
 			Title:      "quint.hex — 5-Mode Scope, FFT & Lissajous X-Y Bundle (PUSH)",
 			Category:   "OLED Display (MCU D)",
 			Role:       RoleDisplay,
@@ -258,6 +260,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "quad.hex",
+			ShortTitle: "Quad (4-Mode)",
 			Title:      "quad.hex — 4-Mode Scope & 50 Hz..15 kHz FFT Bundle (PUSH)",
 			Category:   "OLED Display (MCU D)",
 			Role:       RoleDisplay,
@@ -272,6 +275,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "dual.hex",
+			ShortTitle: "Dual Scope+FFT",
 			Title:      "Split-Screen Scope (Top) + 50 Hz..15 kHz FFT (Bottom)",
 			Category:   "OLED Display (MCU D)",
 			Role:       RoleDisplay,
@@ -286,6 +290,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "scope.hex",
+			ShortTitle: "Oscilloscope",
 			Title:      "Dual-Channel Oscilloscope (200 Hz / screen)",
 			Category:   "OLED Display (MCU D)",
 			Role:       RoleDisplay,
@@ -300,6 +305,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "fft.hex",
+			ShortTitle: "Audio FFT",
 			Title:      "Audio FFT Spectrum Analyzer (50 Hz .. 15 kHz)",
 			Category:   "OLED Display (MCU D)",
 			Role:       RoleDisplay,
@@ -314,6 +320,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "smiley.hex",
+			ShortTitle: "Smiley Test",
 			Title:      "Smiley Test Splash (SSD1306 180-deg)",
 			Category:   "OLED Display (MCU D)",
 			Role:       RoleDisplay,
@@ -330,6 +337,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		// -----------------------------------------------------------------
 		{
 			ID:         "single/idle.hex",
+			ShortTitle: "Idle / Off",
 			Title:      "Idle / Quiet (All LEDs Off)",
 			Category:   "Standby",
 			Role:       RoleAny,
@@ -348,6 +356,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		// -----------------------------------------------------------------
 		{
 			ID:         "single/vfo_sine.hex",
+			ShortTitle: "VFO Sine",
 			Title:      "VFO Sine + PWM Pulse (55 Hz .. 1.1+ kHz)",
 			Category:   "Oscillators & LFOs (Single, Green LED)",
 			Role:       RoleVoice,
@@ -365,6 +374,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/vfo_tri.hex",
+			ShortTitle: "VFO Triangle",
 			Title:      "VFO Triangle + PWM Pulse (55 Hz .. 1.1+ kHz)",
 			Category:   "Oscillators & LFOs (Single, Green LED)",
 			Role:       RoleVoice,
@@ -382,6 +392,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/lfo_sine.hex",
+			ShortTitle: "LFO Sine",
 			Title:      "LFO Sine + PWM Clock (0.25 Hz .. 5+ Hz)",
 			Category:   "Oscillators & LFOs (Single, Green LED)",
 			Role:       RoleVoice,
@@ -399,6 +410,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/lfo_tri.hex",
+			ShortTitle: "LFO Triangle",
 			Title:      "LFO Triangle + PWM Clock (0.25 Hz .. 5+ Hz)",
 			Category:   "Oscillators & LFOs (Single, Green LED)",
 			Role:       RoleVoice,
@@ -420,6 +432,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		// -----------------------------------------------------------------
 		{
 			ID:         "single/vcf.hex",
+			ShortTitle: "Wavelet VCF",
 			Title:      "VCF — Wavelet Bandpass Filter (31 Hz .. 4 kHz)",
 			Category:   "Filters, VCAs & Effects (Single, Green LED)",
 			Role:       RoleVoice,
@@ -436,6 +449,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/vca_2q.hex",
+			ShortTitle: "2-Quad VCA",
 			Title:      "2-Quadrant VCA (Unsigned Envelope / Volume)",
 			Category:   "Filters, VCAs & Effects (Single, Green LED)",
 			Role:       RoleVoice,
@@ -452,6 +466,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/vca_4q.hex",
+			ShortTitle: "4-Quad VCA",
 			Title:      "4-Quadrant VCA / Ring Modulator (Signed B - K)",
 			Category:   "Filters, VCAs & Effects (Single, Green LED)",
 			Role:       RoleVoice,
@@ -468,6 +483,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/echo.hex",
+			ShortTitle: "Digital Echo",
 			Title:      "Digital Echo / Feedback Delay (47 ms .. 1.5 s)",
 			Category:   "Filters, VCAs & Effects (Single, Green LED)",
 			Role:       RoleVoice,
@@ -484,6 +500,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/random_noise.hex",
+			ShortTitle: "Random Noise",
 			Title:      "Random Noise & Stepped Random CV (RC4)",
 			Category:   "Filters, VCAs & Effects (Single, Green LED)",
 			Role:       RoleVoice,
@@ -502,6 +519,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		// -----------------------------------------------------------------
 		{
 			ID:         "single/envelope.hex",
+			ShortTitle: "ADSR Envelope",
 			Title:      "ADSR Envelope Generator",
 			Category:   "Envelopes & CV Utilities (Single, Green LED)",
 			Role:       RoleVoice,
@@ -517,6 +535,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/sample_hold.hex",
+			ShortTitle: "Sample & Hold",
 			Title:      "Sample & Hold / Track & Hold",
 			Category:   "Envelopes & CV Utilities (Single, Green LED)",
 			Role:       RoleVoice,
@@ -533,6 +552,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/slew.hex",
+			ShortTitle: "Slew / Glide",
 			Title:      "Slew Limiter / Portamento Glide",
 			Category:   "Envelopes & CV Utilities (Single, Green LED)",
 			Role:       RoleVoice,
@@ -553,6 +573,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		// -----------------------------------------------------------------
 		{
 			ID:         "single/quant_chromatic.hex",
+			ShortTitle: "Quant Chromatic",
 			Title:      "Quantizer — Chromatic (12-Tone 1V/oct)",
 			Category:   "Pitch Quantizers & Arpeggiators (Single, Green LED)",
 			Role:       RoleVoice,
@@ -568,6 +589,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/quant_major.hex",
+			ShortTitle: "Quant Major",
 			Title:      "Quantizer — Major Scale (K = Tonic)",
 			Category:   "Pitch Quantizers & Arpeggiators (Single, Green LED)",
 			Role:       RoleVoice,
@@ -585,6 +607,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/quant_maj_penta.hex",
+			ShortTitle: "Quant Maj Penta",
 			Title:      "Quantizer — Major Pentatonic (K = Tonic)",
 			Category:   "Pitch Quantizers & Arpeggiators (Single, Green LED)",
 			Role:       RoleVoice,
@@ -602,6 +625,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/quant_min_penta.hex",
+			ShortTitle: "Quant Min Penta",
 			Title:      "Quantizer — Minor Pentatonic (K = Tonic)",
 			Category:   "Pitch Quantizers & Arpeggiators (Single, Green LED)",
 			Role:       RoleVoice,
@@ -619,6 +643,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/quant_min_12356.hex",
+			ShortTitle: "Quant Min 12356",
 			Title:      "Quantizer — Minor 1,2,b3,5,b6 Scale (K = Tonic)",
 			Category:   "Pitch Quantizers & Arpeggiators (Single, Green LED)",
 			Role:       RoleVoice,
@@ -636,6 +661,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/arp_major.hex",
+			ShortTitle: "Major Arpeggio",
 			Title:      "Arpeggiator — Major Triad + Octave (K = Rate)",
 			Category:   "Pitch Quantizers & Arpeggiators (Single, Green LED)",
 			Role:       RoleVoice,
@@ -654,6 +680,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/arp_minor.hex",
+			ShortTitle: "Minor Arpeggio",
 			Title:      "Arpeggiator — Minor Triad + Octave (K = Rate)",
 			Category:   "Pitch Quantizers & Arpeggiators (Single, Green LED)",
 			Role:       RoleVoice,
@@ -676,6 +703,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		// -----------------------------------------------------------------
 		{
 			ID:         "single/jesu.hex",
+			ShortTitle: "Jesu Sequencer",
 			Title:      "Jesu, Joy of Man's Desiring — 72-Note CV+Gate",
 			Category:   "Sequencers & Tritone Voices (Single, Green LED)",
 			Role:       RoleVoice,
@@ -692,6 +720,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/robots_t.hex",
+			ShortTitle: "Robots TX (G)",
 			Title:      "Tritone 'The Robots' UART Broadcaster (Green LED)",
 			Category:   "Sequencers & Tritone Voices (Single, Green LED)",
 			Role:       RoleVoice,
@@ -706,6 +735,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/tritone_ch0.hex",
+			ShortTitle: "Tritone Ch 0",
 			Title:      "Tritone UART Sine Receiver — Voice 0 (Low/Bass)",
 			Category:   "Sequencers & Tritone Voices (Single, Green LED)",
 			Role:       RoleVoice,
@@ -720,6 +750,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/tritone_ch1.hex",
+			ShortTitle: "Tritone Ch 1",
 			Title:      "Tritone UART Sine Receiver — Voice 1 (Mid)",
 			Category:   "Sequencers & Tritone Voices (Single, Green LED)",
 			Role:       RoleVoice,
@@ -734,6 +765,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "single/tritone_ch2.hex",
+			ShortTitle: "Tritone Ch 2",
 			Title:      "Tritone UART Sine Receiver — Voice 2 (High/Lead)",
 			Category:   "Sequencers & Tritone Voices (Single, Green LED)",
 			Role:       RoleVoice,
@@ -752,6 +784,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		// -----------------------------------------------------------------
 		{
 			ID:         "vfo1.hex",
+			ShortTitle: "vfo1 (4-Mode)",
 			Title:      "vfo1.hex — 4-Mode LFO/VFO Bundle (PUSH + RYG)",
 			Category:   "Multi-Mode Pushbutton Bundles (RYG Active)",
 			Role:       RoleVoice,
@@ -770,6 +803,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "mod2.hex",
+			ShortTitle: "mod2 (8-Mode)",
 			Title:      "mod2.hex — 8-Mode FX/Filter/Env/Jesu Bundle (PUSH + RYG)",
 			Category:   "Multi-Mode Pushbutton Bundles (RYG Active)",
 			Role:       RoleVoice,
@@ -787,6 +821,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "mod3.hex",
+			ShortTitle: "mod3 (7-Mode)",
 			Title:      "mod3.hex — 7-Mode Scale Quantizer & Arp Bundle (PUSH + RYG)",
 			Category:   "Multi-Mode Pushbutton Bundles (RYG Active)",
 			Role:       RoleVoice,
@@ -805,6 +840,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "tritone_player.hex",
+			ShortTitle: "Tritone RX (3Ch)",
 			Title:      "tritone_player.hex — 3-Ch Tritone Receiver (PUSH + RYG)",
 			Category:   "Multi-Mode Pushbutton Bundles (RYG Active)",
 			Role:       RoleVoice,
@@ -820,6 +856,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 		{
 			ID:         "robots_t.hex",
+			ShortTitle: "Robots TX (RYG)",
 			Title:      "robots_t.hex — Tritone 'The Robots' Broadcaster (RYG Active)",
 			Category:   "Multi-Mode Pushbutton Bundles (RYG Active)",
 			Role:       RoleVoice,
