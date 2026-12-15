@@ -3,9 +3,9 @@ GOENV  := GOWORK=$(GOWORK) CGO_ENABLED=0
 AVR_CC := clang
 AVR_CFLAGS := --target=avr -mmcu=attiny1616 -Os -Wall -Wextra -ffreestanding -nostdlib -fno-builtin
 
-.PHONY: all build test cross clean scan leds ports vfo1 smiley scope mod2 robots_t tritone_player
+.PHONY: all build test cross clean scan leds ports vfo1 smiley scope mod2 mod3 robots_t tritone_player
 
-all: build vfo1.hex smiley.hex scope.hex mod2.hex robots_t.hex tritone_player.hex
+all: build vfo1.hex smiley.hex scope.hex mod2.hex mod3.hex robots_t.hex tritone_player.hex
 
 build:
 	$(GOENV) go build -o jerboa ./cmd/jerboa
@@ -14,6 +14,7 @@ vfo1: vfo1.hex
 smiley: smiley.hex
 scope: scope.hex
 mod2: mod2.hex
+mod3: mod3.hex
 robots_t: robots_t.hex
 tritone_player: tritone_player.hex
 
@@ -46,6 +47,15 @@ mod-mod2/mod2.o: mod-mod2/mod2.c firmware/jerboa1616.h mod-mod2/generated_jesu_t
 
 mod2.hex: mod-mod2/mod2.o cmd/avrlink/main.go internal/avrlink/avrlink.go
 	$(GOENV) go run ./cmd/avrlink -in mod-mod2/mod2.o -out mod2.hex -bin mod-mod2/mod2.bin
+
+mod-mod3/generated_mod3_tables.h: cmd/make-mod3-tables/main.go
+	$(GOENV) go run ./cmd/make-mod3-tables > $@
+
+mod-mod3/mod3.o: mod-mod3/mod3.c firmware/jerboa1616.h mod-mod3/generated_mod3_tables.h
+	$(AVR_CC) $(AVR_CFLAGS) -c mod-mod3/mod3.c -o $@
+
+mod3.hex: mod-mod3/mod3.o cmd/avrlink/main.go internal/avrlink/avrlink.go
+	$(GOENV) go run ./cmd/avrlink -in mod-mod3/mod3.o -out mod3.hex -bin mod-mod3/mod3.bin
 
 mod-robots-t/generated_robots_table.h: cmd/make-robots-table/main.go
 	$(GOENV) go run ./cmd/make-robots-table > $@
@@ -85,4 +95,4 @@ leds: build
 	./jerboa leds
 
 clean:
-	rm -rf jerboa dist vfo1.hex smiley.hex scope.hex mod2.hex robots_t.hex tritone_player.hex mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-mod2/*.o mod-mod2/*.bin mod-robots-t/*.o mod-robots-t/*.bin mod-tritone-player/*.o mod-tritone-player/*.bin
+	rm -rf jerboa dist vfo1.hex smiley.hex scope.hex mod2.hex mod3.hex robots_t.hex tritone_player.hex mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-mod2/*.o mod-mod2/*.bin mod-mod3/*.o mod-mod3/*.bin mod-robots-t/*.o mod-robots-t/*.bin mod-tritone-player/*.o mod-tritone-player/*.bin

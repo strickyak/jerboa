@@ -19,6 +19,7 @@ func TestFirmwareHexIntegrity(t *testing.T) {
 		{"mod-disp-smiley/smiley.o", "smiley.hex"},
 		{"mod-disp-scope/scope.o", "scope.hex"},
 		{"mod-mod2/mod2.o", "mod2.hex"},
+		{"mod-mod3/mod3.o", "mod3.hex"},
 		{"mod-robots-t/robots_t.o", "robots_t.hex"},
 		{"mod-tritone-player/tritone_player.o", "tritone_player.hex"},
 	}
