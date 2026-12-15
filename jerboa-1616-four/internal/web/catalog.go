@@ -257,6 +257,20 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 			},
 		},
 		{
+			ID:         "fft.hex",
+			Title:      "Audio FFT Spectrum Analyzer (50 Hz .. 15 kHz)",
+			Category:   "OLED Display (MCU D)",
+			Role:       RoleDisplay,
+			SingleMode: true,
+			Summary:    "Real-time dual-band 50 Hz .. 15 kHz FFT spectrum analyzer (20 Hz low-band + 60 Hz high-band bins, 42 dB vertical bars + peak hold) on the 180-deg SSD1306 OLED.",
+			Pins: PinDoc{
+				A:    "SCOPE IN A (Left 4 pins, summed with B)",
+				B:    "SCOPE IN B (Right 4 pins, summed with A)",
+				Push: "Tap PUSH: toggle LOG / LIN frequency axis; Hold: freeze spectrum",
+				LEDs: "Drives 128x64 I2C SSD1306 OLED on J8",
+			},
+		},
+		{
 			ID:         "smiley.hex",
 			Title:      "Smiley Test Splash (SSD1306 180-deg)",
 			Category:   "OLED Display (MCU D)",
@@ -844,6 +858,19 @@ func defaultPresets() []BoardPreset {
 				"Z": "mod3.hex",
 				"T": "vfo1.hex",
 				"D": "scope.hex",
+			},
+		},
+		{
+			ID:          "vcf-noise-fft",
+			Title:       "Wavelet Filter Lab + 50 Hz..15 kHz FFT Analyzer",
+			Description: "Random Noise (X) -> Wavelet VCF (Y) <- LFO Sine (Z) + VFO Triangle (T) + FFT Spectrum (D)",
+			PatchNotes:  "Patch X:F -> Y:A (noise into filter), Z:F -> Y:B (LFO filter sweep), Y:F -> SCOPE IN A & AUD (watch resonant peak sweep live on FFT!).",
+			Targets: map[string]string{
+				"X": "single/random_noise.hex",
+				"Y": "single/vcf.hex",
+				"Z": "single/lfo_sine.hex",
+				"T": "single/vfo_tri.hex",
+				"D": "fft.hex",
 			},
 		},
 		{

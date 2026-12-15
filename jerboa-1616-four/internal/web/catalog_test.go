@@ -22,8 +22,8 @@ func TestCatalogLoadsAndUniqueFingerprints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadCatalog(\"\") failed: %v", err)
 	}
-	if len(cat.Entries) != 32 {
-		t.Fatalf("expected 32 catalog entries (25 single + 7 root), got %d", len(cat.Entries))
+	if len(cat.Entries) != 33 {
+		t.Fatalf("expected 33 catalog entries (25 single + 8 root), got %d", len(cat.Entries))
 	}
 
 	// Verify every preset references valid catalog entries compatible with each target.

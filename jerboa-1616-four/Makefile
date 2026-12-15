@@ -9,6 +9,7 @@ ROOT_HEX := \
 	vfo1.hex \
 	smiley.hex \
 	scope.hex \
+	fft.hex \
 	mod2.hex \
 	mod3.hex \
 	robots_t.hex \
@@ -43,7 +44,7 @@ SINGLE_HEX := \
 
 ALL_HEX := $(ROOT_HEX) $(SINGLE_HEX)
 
-.PHONY: all hex single build test cross clean scan leds ports serve vfo1 smiley scope mod2 mod3 robots_t tritone_player
+.PHONY: all hex single build test cross clean scan leds ports serve vfo1 smiley scope fft mod2 mod3 robots_t tritone_player
 
 all: hex build
 
@@ -61,6 +62,7 @@ build: $(ALL_HEX)
 vfo1: vfo1.hex
 smiley: smiley.hex
 scope: scope.hex
+fft: fft.hex
 mod2: mod2.hex
 mod3: mod3.hex
 robots_t: robots_t.hex
@@ -90,6 +92,15 @@ mod-disp-scope/scope.o: mod-disp-scope/scope.c firmware/jerboa1616.h
 
 scope.hex: mod-disp-scope/scope.o $(AVRLINK)
 	$(AVRLINK) -in mod-disp-scope/scope.o -out scope.hex -bin mod-disp-scope/scope.bin
+
+mod-disp-fft/generated_fft_tables.h: cmd/make-fft-tables/main.go
+	$(GOENV) go run ./cmd/make-fft-tables > $@
+
+mod-disp-fft/fft.o: mod-disp-fft/fft.c firmware/jerboa1616.h mod-disp-fft/generated_fft_tables.h
+	$(AVR_CC) $(AVR_CFLAGS) -c mod-disp-fft/fft.c -o $@
+
+fft.hex: mod-disp-fft/fft.o $(AVRLINK)
+	$(AVRLINK) -in mod-disp-fft/fft.o -out fft.hex -bin mod-disp-fft/fft.bin
 
 mod-mod2/generated_jesu_table.h: cmd/make-jesu-table/main.go
 	$(GOENV) go run ./cmd/make-jesu-table > $@
@@ -239,4 +250,4 @@ serve: build
 	./jerboa --listen=':8080'
 
 clean:
-	rm -rf jerboa dist .build $(ROOT_HEX) $(SINGLE_HEX) mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-mod2/*.o mod-mod2/*.bin mod-mod3/*.o mod-mod3/*.bin mod-robots-t/*.o mod-robots-t/*.bin mod-tritone-player/*.o mod-tritone-player/*.bin mod-idle/*.o mod-idle/*.bin
+	rm -rf jerboa dist .build $(ROOT_HEX) $(SINGLE_HEX) mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-disp-fft/*.o mod-disp-fft/*.bin mod-mod2/*.o mod-mod2/*.bin mod-mod3/*.o mod-mod3/*.bin mod-robots-t/*.o mod-robots-t/*.bin mod-tritone-player/*.o mod-tritone-player/*.bin mod-idle/*.o mod-idle/*.bin
