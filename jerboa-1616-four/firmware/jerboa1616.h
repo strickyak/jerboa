@@ -54,6 +54,17 @@
 #define VREF_ADC0REFEN_bm       0x02
 
 // ---------------------------------------------------------------------------
+// Port Multiplexer (PORTMUX @ 0x0200)
+// ---------------------------------------------------------------------------
+#define PORTMUX_CTRLA     MMIO8(0x0200)
+#define PORTMUX_CTRLB     MMIO8(0x0201)
+#define PORTMUX_CTRLC     MMIO8(0x0202)
+#define PORTMUX_CTRLD     MMIO8(0x0203)
+
+#define PORTMUX_USART0_bm 0x01 // 0: TXD=PB2(M), RXD=PB3 | 1: TXD=PA1(C), RXD=PA2
+#define PORTMUX_TCA02_bm  0x04 // 0: WO2=PB2(M)          | 1: WO2=PB5(G)
+
+// ---------------------------------------------------------------------------
 // Port Configuration (PORTA=0x0400, PORTB=0x0420, PORTC=0x0440)
 // ---------------------------------------------------------------------------
 #define PORTA_DIR       MMIO8(0x0400)
@@ -81,6 +92,7 @@
 #define PORTC_PIN3CTRL  MMIO8(0x0453) // PC3 = LG (Green, active-low)
 
 #define PORT_PULLUPEN_bm          0x08
+#define PORT_INVEN_bm             0x80
 #define PORT_ISC_INPUT_DISABLE_gc 0x04
 
 // ---------------------------------------------------------------------------
@@ -125,6 +137,35 @@
 
 #define DAC_ENABLE_bm   0x01
 #define DAC_OUTEN_bm    0x40
+
+// ---------------------------------------------------------------------------
+// USART0 (@ 0x0800) Hardware UART (default TXD=PB2 [M]; alt TXD=PA1 [C])
+// ---------------------------------------------------------------------------
+#define USART0_RXDATAL MMIO8(0x0800)
+#define USART0_RXDATAH MMIO8(0x0801)
+#define USART0_TXDATAL MMIO8(0x0802)
+#define USART0_TXDATAH MMIO8(0x0803)
+#define USART0_STATUS  MMIO8(0x0804)
+#define USART0_CTRLA   MMIO8(0x0805)
+#define USART0_CTRLB   MMIO8(0x0806)
+#define USART0_CTRLC   MMIO8(0x0807)
+#define USART0_BAUD    MMIO16(0x0808)
+#define USART0_BAUDL   MMIO8(0x0808)
+#define USART0_BAUDH   MMIO8(0x0809)
+
+#define USART_RXCIF_bm       0x80
+#define USART_TXCIF_bm       0x40
+#define USART_DREIF_bm       0x20
+#define USART_RXDATAH_BUFOVF_bm 0x40
+#define USART_FERR_bm        0x04
+#define USART_PERR_bm        0x02
+
+#define USART_LBME_bm        0x08 // Loop-back / One-Wire mode (connects TXD pin to internal RX)
+#define USART_RXEN_bm        0x80
+#define USART_TXEN_bm        0x40
+#define USART_ODME_bm        0x08 // Open-Drain Mode Enable on TXD pin
+#define USART_SBMODE_bm      0x08 // 0 = 1 stop bit, 1 = 2 stop bits (8N2)
+#define USART_CHSIZE_8BIT_gc 0x03
 
 // ---------------------------------------------------------------------------
 // TWI0 (@ 0x0810) Hardware I2C Master (default pins: PB0 = SCL, PB1 = SDA)
@@ -315,6 +356,14 @@ static inline void jerboa_set_out_l(bool high) {
     VPORTB_OUT |= PIN_L_bm;
   } else {
     VPORTB_OUT &= (uint8_t)~PIN_L_bm;
+  }
+}
+
+static inline void jerboa_set_out_m(bool high) {
+  if (high) {
+    VPORTB_OUT |= PIN_M_bm;
+  } else {
+    VPORTB_OUT &= (uint8_t)~PIN_M_bm;
   }
 }
 

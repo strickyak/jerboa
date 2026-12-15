@@ -19,6 +19,8 @@ func TestFirmwareHexIntegrity(t *testing.T) {
 		{"mod-disp-smiley/smiley.o", "smiley.hex"},
 		{"mod-disp-scope/scope.o", "scope.hex"},
 		{"mod-mod2/mod2.o", "mod2.hex"},
+		{"mod-robots-t/robots_t.o", "robots_t.hex"},
+		{"mod-tritone-player/tritone_player.o", "tritone_player.hex"},
 	}
 
 	for _, tc := range cases {
@@ -48,6 +50,20 @@ func TestFirmwareHexIntegrity(t *testing.T) {
 		}
 		if !bytes.Equal(parsedHex, linkedBin) {
 			t.Fatalf("%s: payload (%d B) != linked binary (%d B)", tc.hexRel, len(parsedHex), len(linkedBin))
+		}
+
+		// Verify robots_t.hex's .rodata frame table contains zero 0xFE/0xFF packet sentinels.
+		if tc.hexRel == "robots_t.hex" {
+			roStart := stats.VectorsBytes + stats.TextBytes
+			roEnd := roStart + stats.RodataBytes
+			if stats.RodataBytes == 0 || stats.RodataBytes%9 != 0 {
+				t.Fatalf("robots_t.hex: unexpected RodataBytes = %d (want non-zero multiple of 9)", stats.RodataBytes)
+			}
+			for i, b := range linkedBin[roStart:roEnd] {
+				if b >= 0xFE {
+					t.Fatalf("robots_t.hex: .rodata[%d] = 0x%02X collides with BEGIN(0xFE)/END(0xFF)", i, b)
+				}
+			}
 		}
 	}
 }

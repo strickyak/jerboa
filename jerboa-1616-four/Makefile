@@ -3,9 +3,9 @@ GOENV  := GOWORK=$(GOWORK) CGO_ENABLED=0
 AVR_CC := clang
 AVR_CFLAGS := --target=avr -mmcu=attiny1616 -Os -Wall -Wextra -ffreestanding -nostdlib -fno-builtin
 
-.PHONY: all build test cross clean scan leds ports vfo1 smiley scope mod2
+.PHONY: all build test cross clean scan leds ports vfo1 smiley scope mod2 robots_t tritone_player
 
-all: build vfo1.hex smiley.hex scope.hex mod2.hex
+all: build vfo1.hex smiley.hex scope.hex mod2.hex robots_t.hex tritone_player.hex
 
 build:
 	$(GOENV) go build -o jerboa ./cmd/jerboa
@@ -14,6 +14,8 @@ vfo1: vfo1.hex
 smiley: smiley.hex
 scope: scope.hex
 mod2: mod2.hex
+robots_t: robots_t.hex
+tritone_player: tritone_player.hex
 
 mod-vfo1/generated_vfo1_tables.h: cmd/make-vfo1-tables/main.go
 	$(GOENV) go run ./cmd/make-vfo1-tables > $@
@@ -45,6 +47,21 @@ mod-mod2/mod2.o: mod-mod2/mod2.c firmware/jerboa1616.h mod-mod2/generated_jesu_t
 mod2.hex: mod-mod2/mod2.o cmd/avrlink/main.go internal/avrlink/avrlink.go
 	$(GOENV) go run ./cmd/avrlink -in mod-mod2/mod2.o -out mod2.hex -bin mod-mod2/mod2.bin
 
+mod-robots-t/generated_robots_table.h: cmd/make-robots-table/main.go
+	$(GOENV) go run ./cmd/make-robots-table > $@
+
+mod-robots-t/robots_t.o: mod-robots-t/robots_t.c firmware/jerboa1616.h mod-robots-t/generated_robots_table.h
+	$(AVR_CC) $(AVR_CFLAGS) -c mod-robots-t/robots_t.c -o $@
+
+robots_t.hex: mod-robots-t/robots_t.o cmd/avrlink/main.go internal/avrlink/avrlink.go
+	$(GOENV) go run ./cmd/avrlink -in mod-robots-t/robots_t.o -out robots_t.hex -bin mod-robots-t/robots_t.bin
+
+mod-tritone-player/tritone_player.o: mod-tritone-player/tritone_player.c firmware/jerboa1616.h
+	$(AVR_CC) $(AVR_CFLAGS) -c mod-tritone-player/tritone_player.c -o $@
+
+tritone_player.hex: mod-tritone-player/tritone_player.o cmd/avrlink/main.go internal/avrlink/avrlink.go
+	$(GOENV) go run ./cmd/avrlink -in mod-tritone-player/tritone_player.o -out tritone_player.hex -bin mod-tritone-player/tritone_player.bin
+
 test:
 	$(GOENV) go test -v ./...
 
@@ -68,4 +85,4 @@ leds: build
 	./jerboa leds
 
 clean:
-	rm -rf jerboa dist vfo1.hex smiley.hex scope.hex mod2.hex mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-mod2/*.o mod-mod2/*.bin
+	rm -rf jerboa dist vfo1.hex smiley.hex scope.hex mod2.hex robots_t.hex tritone_player.hex mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-mod2/*.o mod-mod2/*.bin mod-robots-t/*.o mod-robots-t/*.bin mod-tritone-player/*.o mod-tritone-player/*.bin
