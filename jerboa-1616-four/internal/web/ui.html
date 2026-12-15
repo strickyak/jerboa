@@ -1015,7 +1015,7 @@
             <div class="fw-summary">${escapeHtml(entry.summary)}</div>
             <div class="fw-meta-line">
               <span>Binary: <code>${escapeHtml(entry.id)}</code> (${entry.flashBytes} B / 16384 B)</span>
-              <span>${entry.singleMode ? "Single-purpose (RYG off)" : "Multi-mode (PUSH + RYG)"}</span>
+              <span>${entry.singleMode ? (isDisplay || entry.id === "single/idle.hex" ? "Single-purpose" : "Single-purpose (Green LED)") : "Multi-mode (PUSH + RYG)"}</span>
             </div>
             ${renderPinCheatsheet(entry)}
           ` : ""}

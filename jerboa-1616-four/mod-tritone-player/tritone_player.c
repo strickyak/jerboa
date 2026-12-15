@@ -110,6 +110,7 @@ int main(void) {
 
 #ifdef FIXED_VOICE
   const uint8_t voice = (uint8_t)(FIXED_VOICE);
+  uint8_t rgb_pwm = 0U;
 #else
   uint8_t voice = 0U; // 0 = Red, 1 = Yellow, 2 = Green
   uint8_t rgb_on_mask = voice_rgb_mask(voice);
@@ -142,7 +143,9 @@ int main(void) {
     jerboa_set_out_l(next_l);
     TCB0_INTFLAGS = TCB_CAPT_bm;
 
-#ifndef FIXED_VOICE
+#ifdef FIXED_VOICE
+    jerboa_tick_single_green_led(&rgb_pwm);
+#else
     // 2. Drive selected voice LED (R, Y, or G) at 10% PWM brightness (3.2 kHz).
     if (rgb_pwm == 0U) {
       VPORTC_OUT = (VPORTC_OUT & (uint8_t)~PINS_RGB_gm) | rgb_on_mask;

@@ -228,6 +228,7 @@ int main(void) {
   // 7. Initialize mode, scale mask, and UI / trigger / arpeggio state.
 #ifdef FIXED_MODE
   const uint8_t mode = (uint8_t)(FIXED_MODE);
+  uint8_t rgb_pwm = 0U;
 #if FIXED_MODE >= 6
   bool btn_stable = jerboa_push_pressed();
   uint16_t debounce_cnt = 0U;
@@ -296,7 +297,9 @@ int main(void) {
     jerboa_set_out_l(next_l);
     TCB0_INTFLAGS = TCB_CAPT_bm;
 
-#ifndef FIXED_MODE
+#ifdef FIXED_MODE
+    jerboa_tick_single_green_led(&rgb_pwm);
+#else
     // 2. Flash binary mode number 001..111 on RYG at 2.0 Hz (100 ms ON / 400 ms OFF,
     //    10% PWM duty @ 3.2 kHz while ON).
     if (blink_tick < BLINK_ON_SAMPLES) {

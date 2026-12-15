@@ -10,6 +10,9 @@ ROOT_HEX := \
 	smiley.hex \
 	scope.hex \
 	fft.hex \
+	dual.hex \
+	quad.hex \
+	quint.hex \
 	mod2.hex \
 	mod3.hex \
 	robots_t.hex \
@@ -44,7 +47,7 @@ SINGLE_HEX := \
 
 ALL_HEX := $(ROOT_HEX) $(SINGLE_HEX)
 
-.PHONY: all hex single build test cross clean scan leds ports serve vfo1 smiley scope fft mod2 mod3 robots_t tritone_player
+.PHONY: all hex single build test cross clean scan leds ports serve vfo1 smiley scope fft dual quad quint mod2 mod3 robots_t tritone_player
 
 all: hex build
 
@@ -63,6 +66,9 @@ vfo1: vfo1.hex
 smiley: smiley.hex
 scope: scope.hex
 fft: fft.hex
+dual: dual.hex
+quad: quad.hex
+quint: quint.hex
 mod2: mod2.hex
 mod3: mod3.hex
 robots_t: robots_t.hex
@@ -102,6 +108,24 @@ mod-disp-fft/fft.o: mod-disp-fft/fft.c firmware/jerboa1616.h mod-disp-fft/genera
 fft.hex: mod-disp-fft/fft.o $(AVRLINK)
 	$(AVRLINK) -in mod-disp-fft/fft.o -out fft.hex -bin mod-disp-fft/fft.bin
 
+mod-disp-dual/dual.o: mod-disp-dual/dual.c firmware/jerboa1616.h mod-disp-fft/generated_fft_tables.h
+	$(AVR_CC) $(AVR_CFLAGS) -c mod-disp-dual/dual.c -o $@
+
+dual.hex: mod-disp-dual/dual.o $(AVRLINK)
+	$(AVRLINK) -in mod-disp-dual/dual.o -out dual.hex -bin mod-disp-dual/dual.bin
+
+mod-disp-quad/quad.o: mod-disp-quad/quad.c firmware/jerboa1616.h mod-disp-fft/generated_fft_tables.h
+	$(AVR_CC) $(AVR_CFLAGS) -c mod-disp-quad/quad.c -o $@
+
+quad.hex: mod-disp-quad/quad.o $(AVRLINK)
+	$(AVRLINK) -in mod-disp-quad/quad.o -out quad.hex -bin mod-disp-quad/quad.bin
+
+mod-disp-quint/quint.o: mod-disp-quint/quint.c firmware/jerboa1616.h mod-disp-fft/generated_fft_tables.h
+	$(AVR_CC) $(AVR_CFLAGS) -c mod-disp-quint/quint.c -o $@
+
+quint.hex: mod-disp-quint/quint.o $(AVRLINK)
+	$(AVRLINK) -in mod-disp-quint/quint.o -out quint.hex -bin mod-disp-quint/quint.bin
+
 mod-mod2/generated_jesu_table.h: cmd/make-jesu-table/main.go
 	$(GOENV) go run ./cmd/make-jesu-table > $@
 
@@ -136,7 +160,7 @@ tritone_player.hex: mod-tritone-player/tritone_player.o $(AVRLINK)
 	$(AVRLINK) -in mod-tritone-player/tritone_player.o -out tritone_player.hex -bin mod-tritone-player/tritone_player.bin
 
 # ---------------------------------------------------------------------------
-# Single-Purpose Firmware Variants (single/*.hex — R/Y/G status LEDs OFF)
+# Single-Purpose Firmware Variants (single/*.hex — Green status LED @ 10% PWM)
 # ---------------------------------------------------------------------------
 
 define build_single_hex
@@ -218,7 +242,7 @@ single/tritone_ch2.hex: mod-tritone-player/tritone_player.c firmware/jerboa1616.
 	$(call build_single_hex,mod-tritone-player/tritone_player.c,-DFIXED_VOICE=2)
 
 single/robots_t.hex: mod-robots-t/robots_t.c firmware/jerboa1616.h mod-robots-t/generated_robots_table.h $(AVRLINK)
-	$(call build_single_hex,mod-robots-t/robots_t.c,-DNO_RGB_LEDS=1)
+	$(call build_single_hex,mod-robots-t/robots_t.c,-DSINGLE_GREEN_LED=1)
 
 # ---------------------------------------------------------------------------
 # Tests, Cross-Compilation & Hardware Helpers
@@ -250,4 +274,4 @@ serve: build
 	./jerboa --listen=':8080'
 
 clean:
-	rm -rf jerboa dist .build $(ROOT_HEX) $(SINGLE_HEX) mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-disp-fft/*.o mod-disp-fft/*.bin mod-mod2/*.o mod-mod2/*.bin mod-mod3/*.o mod-mod3/*.bin mod-robots-t/*.o mod-robots-t/*.bin mod-tritone-player/*.o mod-tritone-player/*.bin mod-idle/*.o mod-idle/*.bin
+	rm -rf jerboa dist .build $(ROOT_HEX) $(SINGLE_HEX) mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-disp-fft/*.o mod-disp-fft/*.bin mod-disp-dual/*.o mod-disp-dual/*.bin mod-disp-quad/*.o mod-disp-quad/*.bin mod-disp-quint/*.o mod-disp-quint/*.bin mod-mod2/*.o mod-mod2/*.bin mod-mod3/*.o mod-mod3/*.bin mod-robots-t/*.o mod-robots-t/*.bin mod-tritone-player/*.o mod-tritone-player/*.bin mod-idle/*.o mod-idle/*.bin

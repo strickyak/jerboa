@@ -48,7 +48,7 @@ type FirmwareEntry struct {
 	Title      string     `json:"title"`      // Human-friendly dropdown label
 	Category   string     `json:"category"`   // <optgroup> heading
 	Role       TargetRole `json:"role"`       // "voice", "display", or "any"
-	SingleMode bool       `json:"singleMode"` // true for single/*.hex (R/Y/G LEDs off)
+	SingleMode bool       `json:"singleMode"` // true for single/*.hex (steady Green LED, or off for idle)
 	Summary    string     `json:"summary"`    // Concise functional description
 	Pins       PinDoc     `json:"pins"`       // Live pin cheatsheet
 	FlashBytes int        `json:"flashBytes"` // Unpadded linked binary size in bytes
@@ -243,6 +243,48 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		// Display / Oscilloscope MCU D
 		// -----------------------------------------------------------------
 		{
+			ID:         "quint.hex",
+			Title:      "quint.hex — 5-Mode Scope, FFT & Lissajous X-Y Bundle (PUSH)",
+			Category:   "OLED Display (MCU D)",
+			Role:       RoleDisplay,
+			SingleMode: false,
+			Summary:    "5 PUSH-cycled modes: 1=A&B Scope + FFT (default); 2=3-stack (A, B, FFT); 3=Full Scope; 4=Full FFT; 5=Left 64x64 A-vs-B Lissajous + Right A(t)/B(t).",
+			Pins: PinDoc{
+				A:    "SCOPE IN A (Trace A, FFT sum, and Mode 5 horizontal X axis)",
+				B:    "SCOPE IN B (Trace B, FFT sum, and Mode 5 vertical Y axis)",
+				Push: "Cycles M1 (Dual) -> M2 (3-Stack) -> M3 (Scope) -> M4 (FFT) -> M5 (X-Y Lissajous)",
+				LEDs: "Drives 128x64 I2C SSD1306 OLED on J8",
+			},
+		},
+		{
+			ID:         "quad.hex",
+			Title:      "quad.hex — 4-Mode Scope & 50 Hz..15 kHz FFT Bundle (PUSH)",
+			Category:   "OLED Display (MCU D)",
+			Role:       RoleDisplay,
+			SingleMode: false,
+			Summary:    "4 PUSH-cycled modes: 1=A&B Scope top + A+B FFT bottom (default); 2=3-stack (A top, B mid, FFT bottom); 3=Full A&B Scope; 4=Full A+B FFT.",
+			Pins: PinDoc{
+				A:    "SCOPE IN A (Trace A + summed into combined A+B FFT)",
+				B:    "SCOPE IN B (Trace B + summed into combined A+B FFT)",
+				Push: "Cycles Mode 1 (Dual) -> Mode 2 (3-Stack) -> Mode 3 (Scope) -> Mode 4 (FFT)",
+				LEDs: "Drives 128x64 I2C SSD1306 OLED on J8",
+			},
+		},
+		{
+			ID:         "dual.hex",
+			Title:      "Split-Screen Scope (Top) + 50 Hz..15 kHz FFT (Bottom)",
+			Category:   "OLED Display (MCU D)",
+			Role:       RoleDisplay,
+			SingleMode: true,
+			Summary:    "Top half: dual-channel 200 Hz/screen triggered oscilloscope with separate A & B curves. Bottom half: 50 Hz .. 15 kHz FFT of combined (A + B).",
+			Pins: PinDoc{
+				A:    "SCOPE IN A (Separate top trace A + summed into bottom FFT)",
+				B:    "SCOPE IN B (Separate top trace B + summed into bottom FFT)",
+				Push: "Tap PUSH: toggle FFT LOG / LIN axis; Hold: freeze Scope & FFT",
+				LEDs: "Drives 128x64 I2C SSD1306 OLED on J8",
+			},
+		},
+		{
 			ID:         "scope.hex",
 			Title:      "Dual-Channel Oscilloscope (200 Hz / screen)",
 			Category:   "OLED Display (MCU D)",
@@ -302,12 +344,12 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		},
 
 		// -----------------------------------------------------------------
-		// Oscillators & LFOs (single/*.hex — R/Y/G LEDs OFF)
+		// Oscillators & LFOs (single/*.hex — Green LED @ 10% PWM)
 		// -----------------------------------------------------------------
 		{
 			ID:         "single/vfo_sine.hex",
 			Title:      "VFO Sine + PWM Pulse (55 Hz .. 1.1+ kHz)",
-			Category:   "Oscillators & LFOs (Single, RYG Off)",
+			Category:   "Oscillators & LFOs (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Audio-rate 1.00 V/oct sine oscillator on F (55 Hz A1 at 0 V, 440 Hz at 3.00 V) + variable-duty pulse wave on L.",
@@ -318,13 +360,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				C:    "Pulse duty CV on L (0 V = 50:50 square, +4.34 V = 1:99 narrow)",
 				F:    "Sine audio output (0 .. +4.34 V)",
 				L:    "Variable-duty pulse wave (0 .. +5 V) + white LED",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/vfo_tri.hex",
 			Title:      "VFO Triangle + PWM Pulse (55 Hz .. 1.1+ kHz)",
-			Category:   "Oscillators & LFOs (Single, RYG Off)",
+			Category:   "Oscillators & LFOs (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Audio-rate 1.00 V/oct triangle oscillator on F (55 Hz A1 at 0 V, 440 Hz at 3.00 V) + variable-duty pulse wave on L.",
@@ -335,13 +377,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				C:    "Pulse duty CV on L (0 V = 50:50 square, +4.34 V = 1:99 narrow)",
 				F:    "Triangle audio output (0 .. +4.34 V)",
 				L:    "Variable-duty pulse wave (0 .. +5 V) + white LED",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/lfo_sine.hex",
 			Title:      "LFO Sine + PWM Clock (0.25 Hz .. 5+ Hz)",
-			Category:   "Oscillators & LFOs (Single, RYG Off)",
+			Category:   "Oscillators & LFOs (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Low-frequency 1.00 V/oct sine modulator on F (0.25 Hz at 0 V, 5.06 Hz at +4.34 V; faster with K+A+B) + gate/clock on L.",
@@ -352,13 +394,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				C:    "Gate duty CV on L (0 V = 50:50, +4.34 V = 1:99 trigger)",
 				F:    "Smooth LFO sine CV (0 .. +4.34 V)",
 				L:    "LFO clock / gate pulse (0 .. +5 V) + white LED",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/lfo_tri.hex",
 			Title:      "LFO Triangle + PWM Clock (0.25 Hz .. 5+ Hz)",
-			Category:   "Oscillators & LFOs (Single, RYG Off)",
+			Category:   "Oscillators & LFOs (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Low-frequency 1.00 V/oct linear triangle sweep on F (0.25 Hz at 0 V, 5.06 Hz at +4.34 V) + gate/clock on L.",
@@ -369,17 +411,17 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				C:    "Gate duty CV on L (0 V = 50:50, +4.34 V = 1:99 trigger)",
 				F:    "Linear LFO triangle CV (0 .. +4.34 V)",
 				L:    "LFO clock / gate pulse (0 .. +5 V) + white LED",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 
 		// -----------------------------------------------------------------
-		// Filters, VCAs & Audio Effects (single/*.hex — R/Y/G LEDs OFF)
+		// Filters, VCAs & Audio Effects (single/*.hex — Green LED @ 10% PWM)
 		// -----------------------------------------------------------------
 		{
 			ID:         "single/vcf.hex",
 			Title:      "VCF — Wavelet Bandpass Filter (31 Hz .. 4 kHz)",
-			Category:   "Filters, VCAs & Effects (Single, RYG Off)",
+			Category:   "Filters, VCAs & Effects (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Resonant 8-tap wavelet bandpass convolution filter (+1,+2,+2,+1,-1,-2,-2,-1) across a 1,024-sample history buffer.",
@@ -389,13 +431,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				B:    "Cutoff frequency CV (e.g. LFO or ADSR envelope)",
 				F:    "Filtered audio output (centered at +2.17 V)",
 				L:    "Zero-crossing square wave (F > mid-rail)",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/vca_2q.hex",
 			Title:      "2-Quadrant VCA (Unsigned Envelope / Volume)",
-			Category:   "Filters, VCAs & Effects (Single, RYG Off)",
+			Category:   "Filters, VCAs & Effects (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Classic unipolar synthesizer VCA: dead silent when B=0 and K=0; an ADSR envelope on B opens gain 0..100%, and K adds manual level/bias.",
@@ -405,13 +447,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				B:    "Envelope / unipolar gain CV (0 .. +4.34 V)",
 				F:    "Amplitude-modulated audio output",
 				L:    "Positive half-cycle indicator (output > mid-rail)",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/vca_4q.hex",
 			Title:      "4-Quadrant VCA / Ring Modulator (Signed B - K)",
-			Category:   "Filters, VCAs & Effects (Single, RYG Off)",
+			Category:   "Filters, VCAs & Effects (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Bipolar four-quadrant multiplier (ring modulator): multiplies AC audio on A by signed gain (B - K), inverting phase when B < K.",
@@ -421,13 +463,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				B:    "Modulator audio or bipolar CV (multiplies by B - K)",
 				F:    "Ring-modulated / bipolar VCA audio output",
 				L:    "Positive half-cycle pulse (output > mid-rail)",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/echo.hex",
 			Title:      "Digital Echo / Feedback Delay (47 ms .. 1.5 s)",
-			Category:   "Filters, VCAs & Effects (Single, RYG Off)",
+			Category:   "Filters, VCAs & Effects (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "1,500-sample digital feedback delay line: clean 47 ms slapback at low K+B up to gritty lo-fi 1.50 s tape/bucket-brigade echo.",
@@ -437,13 +479,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				B:    "Delay time modulation CV",
 				F:    "50/50 dry+feedback delayed audio output",
 				L:    "Delay loop tempo pulse (HIGH for first 1/8th of buffer)",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/random_noise.hex",
 			Title:      "Random Noise & Stepped Random CV (RC4)",
-			Category:   "Filters, VCAs & Effects (Single, RYG Off)",
+			Category:   "Filters, VCAs & Effects (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "RC4 pseudo-random generator: full 32 kHz white noise when K is low; stepped random S&H voltages down to ~48 Hz as K turns up.",
@@ -451,17 +493,17 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				K:    "Noise sample-hold divider (CCW = 32 kHz white noise, CW = slow stepped random)",
 				F:    "Random noise / stepped random CV (0 .. +4.34 V)",
 				L:    "Random sparse trigger pulses (HIGH when byte > 240)",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 
 		// -----------------------------------------------------------------
-		// Envelopes & CV Utilities (single/*.hex — R/Y/G LEDs OFF)
+		// Envelopes & CV Utilities (single/*.hex — Green LED @ 10% PWM)
 		// -----------------------------------------------------------------
 		{
 			ID:         "single/envelope.hex",
 			Title:      "ADSR Envelope Generator",
-			Category:   "Envelopes & CV Utilities (Single, RYG Off)",
+			Category:   "Envelopes & CV Utilities (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Gate-triggered Attack-Decay-Sustain-Release envelope generator (1/4 sustain level, 10 ms .. 410 ms attack scaled by K).",
@@ -470,13 +512,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				B:    "Gate input (triggers Attack when B > +2.17 V; Releases when LOW)",
 				F:    "Unipolar ADSR envelope CV output (0 .. +4.34 V -> patch to VCA/VCF B)",
 				L:    "Gate repeat indicator (mirrors active gate)",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/sample_hold.hex",
 			Title:      "Sample & Hold / Track & Hold",
-			Category:   "Envelopes & CV Utilities (Single, RYG Off)",
+			Category:   "Envelopes & CV Utilities (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Tracks analog input A onto F whenever (B + K) >= 88% full-scale, and freezes/holds the last voltage when LOW.",
@@ -486,13 +528,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				B:    "Sample clock / trigger gate input",
 				F:    "Held voltage output (0 .. +4.34 V)",
 				L:    "HIGH while holding, LOW while sampling",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/slew.hex",
 			Title:      "Slew Limiter / Portamento Glide",
-			Category:   "Envelopes & CV Utilities (Single, RYG Off)",
+			Category:   "Envelopes & CV Utilities (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Limits how fast F can move toward input A (~680 ms slow portamento at K=0 up to 0.25 ms fast tracking at K=max).",
@@ -502,17 +544,17 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				B:    "Glide speed modulation CV (summed with K)",
 				F:    "Slewed / smoothed CV output",
 				L:    "HIGH while actively slewing toward A",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 
 		// -----------------------------------------------------------------
-		// 1V/Oct Pitch Quantizers & Arpeggiators (single/*.hex — R/Y/G OFF)
+		// 1V/Oct Pitch Quantizers & Arpeggiators (single/*.hex — Green LED @ 10% PWM)
 		// -----------------------------------------------------------------
 		{
 			ID:         "single/quant_chromatic.hex",
 			Title:      "Quantizer — Chromatic (12-Tone 1V/oct)",
-			Category:   "Pitch Quantizers & Arpeggiators (Single, RYG Off)",
+			Category:   "Pitch Quantizers & Arpeggiators (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Snaps continuous 0..+4.34 V input CV to the nearest exact 12-TET chromatic semitone (53 notes, 1.00 V/oct) with hysteresis.",
@@ -521,13 +563,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				B:    "Secondary pitch / transpose CV input",
 				F:    "Quantized 1.00 V/oct pitch CV output",
 				L:    "15 ms trigger pulse on every note change",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/quant_major.hex",
 			Title:      "Quantizer — Major Scale (K = Tonic)",
-			Category:   "Pitch Quantizers & Arpeggiators (Single, RYG Off)",
+			Category:   "Pitch Quantizers & Arpeggiators (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Snaps input CV to the 7-note diatonic Major scale {0,2,4,5,7,9,11} above the tonic key set by K (+ C).",
@@ -538,13 +580,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				C:    "Tonic modulation CV",
 				F:    "Quantized Major-scale 1.00 V/oct CV",
 				L:    "15 ms trigger pulse on every note change",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/quant_maj_penta.hex",
 			Title:      "Quantizer — Major Pentatonic (K = Tonic)",
-			Category:   "Pitch Quantizers & Arpeggiators (Single, RYG Off)",
+			Category:   "Pitch Quantizers & Arpeggiators (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Snaps input CV to the 5-note Major Pentatonic scale {0,2,4,7,9} above the tonic key set by K (+ C).",
@@ -555,13 +597,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				C:    "Tonic modulation CV",
 				F:    "Quantized Major-Pentatonic 1.00 V/oct CV",
 				L:    "15 ms trigger pulse on every note change",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/quant_min_penta.hex",
 			Title:      "Quantizer — Minor Pentatonic (K = Tonic)",
-			Category:   "Pitch Quantizers & Arpeggiators (Single, RYG Off)",
+			Category:   "Pitch Quantizers & Arpeggiators (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Snaps input CV to the 5-note Minor Pentatonic scale {0,3,5,7,10} above the tonic key set by K (+ C).",
@@ -572,13 +614,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				C:    "Tonic modulation CV",
 				F:    "Quantized Minor-Pentatonic 1.00 V/oct CV",
 				L:    "15 ms trigger pulse on every note change",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/quant_min_12356.hex",
 			Title:      "Quantizer — Minor 1,2,b3,5,b6 Scale (K = Tonic)",
-			Category:   "Pitch Quantizers & Arpeggiators (Single, RYG Off)",
+			Category:   "Pitch Quantizers & Arpeggiators (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Snaps input CV to degrees 1, 2, 3, 5, 6 of natural minor {0,2,3,7,8} (aeolian pentatonic / Hirajoshi) in tonic K (+ C).",
@@ -589,13 +631,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				C:    "Tonic modulation CV",
 				F:    "Quantized Minor-12356 1.00 V/oct CV",
 				L:    "15 ms trigger pulse on every note change",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/arp_major.hex",
 			Title:      "Arpeggiator — Major Triad + Octave (K = Rate)",
-			Category:   "Pitch Quantizers & Arpeggiators (Single, RYG Off)",
+			Category:   "Pitch Quantizers & Arpeggiators (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Steps root + {0, +4, +7, +12} semitones at 1..24 notes/sec (set by K+C) over the chromatically quantized root on A+B.",
@@ -607,13 +649,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				F:    "Arpeggiated 1.00 V/oct pitch CV (-> VFO A)",
 				L:    "75%-duty note gate output (-> Envelope B)",
 				Push: "Resets arpeggio to step 0",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/arp_minor.hex",
 			Title:      "Arpeggiator — Minor Triad + Octave (K = Rate)",
-			Category:   "Pitch Quantizers & Arpeggiators (Single, RYG Off)",
+			Category:   "Pitch Quantizers & Arpeggiators (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Steps root + {0, +3, +7, +12} semitones at 1..24 notes/sec (set by K+C) over the chromatically quantized root on A+B.",
@@ -625,17 +667,17 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				F:    "Arpeggiated 1.00 V/oct pitch CV (-> VFO A)",
 				L:    "75%-duty note gate output (-> Envelope B)",
 				Push: "Resets arpeggio to step 0",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 
 		// -----------------------------------------------------------------
-		// Sequencers & Distributed Song Voices (single/*.hex — R/Y/G OFF)
+		// Sequencers & Distributed Song Voices (single/*.hex — Green LED @ 10% PWM)
 		// -----------------------------------------------------------------
 		{
 			ID:         "single/jesu.hex",
 			Title:      "Jesu, Joy of Man's Desiring — 72-Note CV+Gate",
-			Category:   "Sequencers & Tritone Voices (Single, RYG Off)",
+			Category:   "Sequencers & Tritone Voices (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Plays Bach's 72-note melody as calibrated 1.00 V/oct pitch CV on F plus a 75%-duty envelope gate on L. PUSH restarts from note 1.",
@@ -645,13 +687,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				F:    "1.00 V/oct melody pitch CV (-> patch to VFO A)",
 				L:    "75% note gate (-> patch to Envelope B)",
 				Push: "Restarts melody from note 0",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/robots_t.hex",
-			Title:      "Tritone 'The Robots' UART Broadcaster (RYG Off)",
-			Category:   "Sequencers & Tritone Voices (Single, RYG Off)",
+			Title:      "Tritone 'The Robots' UART Broadcaster (Green LED)",
+			Category:   "Sequencers & Tritone Voices (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Broadcasts 3-voice 20 ms UART frames (33.2 s Kraftwerk excerpt) out of M at 250,000 baud 8N2 positive logic (-> TIE -> C on X,Y,Z).",
@@ -659,13 +701,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				L:    "Pulses white LED on active 50 Hz music frames",
 				M:    "250k-baud 8N2 UART packet broadcast (-> patch via TIE to X/Y/Z input C)",
 				Push: "Restarts song from frame 0",
-				LEDs: "R/Y/G OFF (white L & M active)",
+				LEDs: "Steady Green (10% PWM) + white L & M active",
 			},
 		},
 		{
 			ID:         "single/tritone_ch0.hex",
 			Title:      "Tritone UART Sine Receiver — Voice 0 (Low/Bass)",
-			Category:   "Sequencers & Tritone Voices (Single, RYG Off)",
+			Category:   "Sequencers & Tritone Voices (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Locked to Voice 0 of the 250k-baud UART packet stream on C; synthesizes continuous-phase sine audio on F without pushbutton setup.",
@@ -673,13 +715,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				C:    "250k-baud 8N2 positive-logic UART input (from broadcaster M via TIE)",
 				F:    "Voice 0 sine audio output (-> mix into AUD J5)",
 				L:    "Lights white LED when Voice 0 amplitude >= 8",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/tritone_ch1.hex",
 			Title:      "Tritone UART Sine Receiver — Voice 1 (Mid)",
-			Category:   "Sequencers & Tritone Voices (Single, RYG Off)",
+			Category:   "Sequencers & Tritone Voices (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Locked to Voice 1 of the 250k-baud UART packet stream on C; synthesizes continuous-phase sine audio on F without pushbutton setup.",
@@ -687,13 +729,13 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				C:    "250k-baud 8N2 positive-logic UART input (from broadcaster M via TIE)",
 				F:    "Voice 1 sine audio output (-> mix into AUD J5)",
 				L:    "Lights white LED when Voice 1 amplitude >= 8",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 		{
 			ID:         "single/tritone_ch2.hex",
 			Title:      "Tritone UART Sine Receiver — Voice 2 (High/Lead)",
-			Category:   "Sequencers & Tritone Voices (Single, RYG Off)",
+			Category:   "Sequencers & Tritone Voices (Single, Green LED)",
 			Role:       RoleVoice,
 			SingleMode: true,
 			Summary:    "Locked to Voice 2 of the 250k-baud UART packet stream on C; synthesizes continuous-phase sine audio on F without pushbutton setup.",
@@ -701,7 +743,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				C:    "250k-baud 8N2 positive-logic UART input (from broadcaster M via TIE)",
 				F:    "Voice 2 sine audio output (-> mix into AUD J5)",
 				L:    "Lights white LED when Voice 2 amplitude >= 8",
-				LEDs: "R/Y/G OFF",
+				LEDs: "Steady Green (10% PWM)",
 			},
 		},
 
@@ -837,7 +879,7 @@ func defaultPresets() []BoardPreset {
 		{
 			ID:          "tritone-robots-single",
 			Title:       "Kraftwerk 'The Robots' 3-Voice Orchestra (No Button Needed!)",
-			Description: "Fixed Voice 0, 1, 2 receivers on X, Y, Z + Robots UART broadcaster on T (all RYG LEDs off)",
+			Description: "Fixed Voice 0, 1, 2 receivers on X, Y, Z + Robots UART broadcaster on T (steady Green LED)",
 			PatchNotes:  "Patch T:M -> TIE -> X:C, Y:C, Z:C; mix X:F, Y:F, Z:F into AUD (J5) and SCOPE IN.",
 			Targets: map[string]string{
 				"X": "single/tritone_ch0.hex",

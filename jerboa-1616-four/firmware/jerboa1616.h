@@ -351,6 +351,22 @@ static inline void jerboa_set_rgb_leds(bool red, bool yellow, bool green) {
   VPORTC_OUT = (VPORTC_OUT & (uint8_t)~PINS_RGB_gm) | mask;
 }
 
+// Drives the active-low Green status LED (PC3) at 10% PWM duty cycle
+// (1 tick ON out of 10 @ 32 kHz = 3.2 kHz flicker-free) for single/*.hex modules.
+static inline void jerboa_tick_single_green_led(uint8_t *pwm_phase) {
+  uint8_t p = *pwm_phase;
+  if (p == 0U) {
+    VPORTC_OUT = (VPORTC_OUT & (uint8_t)~PINS_RGB_gm) | (PIN_LR_bm | PIN_LY_bm);
+  } else if (p == 1U) {
+    VPORTC_OUT |= PINS_RGB_gm;
+  }
+  p++;
+  if (p >= 10U) {
+    p = 0U;
+  }
+  *pwm_phase = p;
+}
+
 static inline void jerboa_set_out_l(bool high) {
   if (high) {
     VPORTB_OUT |= PIN_L_bm;

@@ -154,9 +154,10 @@ int main(void) {
   ADC0_MUXPOS = JERBOA_AIN_K;
   ADC0_COMMAND = ADC_STCONV_bm;
 
-  // 7. Initialize mode, 1/5-duty RGB LED PWM state, and pushbutton debouncer.
+  // 7. Initialize mode, RGB LED PWM state, and pushbutton debouncer.
 #ifdef FIXED_MODE
   const uint8_t mode = (uint8_t)(FIXED_MODE);
+  uint8_t rgb_pwm_phase = 0;
 #else
   uint8_t mode = MODE_LFO_SINE;
   uint8_t rgb_on_mask = mode_rgb_on_mask(mode);
@@ -190,7 +191,9 @@ int main(void) {
     jerboa_set_out_l(next_sq);
     TCB0_INTFLAGS = TCB_CAPT_bm;
 
-#ifndef FIXED_MODE
+#ifdef FIXED_MODE
+    jerboa_tick_single_green_led(&rgb_pwm_phase);
+#else
     // Drive R, Y, G LEDs at 1/5 duty cycle (active 1 tick out of every 5 @ 6.4 kHz).
     if (rgb_pwm_phase == 0U) {
       VPORTC_OUT = (VPORTC_OUT & (uint8_t)~PINS_RGB_gm) | rgb_on_mask;
