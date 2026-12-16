@@ -62,9 +62,9 @@ THIRD_HEX := \
 
 ALL_HEX := $(ROOT_HEX) $(SINGLE_HEX) $(THIRD_HEX)
 
-.PHONY: all hex single third build pubweb-bin test cross clean scan leds ports serve serve-pubweb vfo1 smiley scope fft dual quad quint display mod2 mod3 robots_t tritone_player
+.PHONY: all hex single third build pubweb-bin fritz-bin pcb-render test cross clean scan leds ports serve serve-pubweb vfo1 smiley scope fft dual quad quint display mod2 mod3 robots_t tritone_player
 
-all: hex build pubweb-bin
+all: hex build pubweb-bin fritz-bin
 
 hex: $(ALL_HEX)
 
@@ -81,6 +81,12 @@ build: $(ALL_HEX)
 
 pubweb-bin:
 	$(GOENV) go build -o pubweb ./cmd/pubweb
+
+fritz-bin:
+	$(GOENV) go build -o fritz ./cmd/fritz
+
+pcb-render:
+	kicad-cli pcb render --side top --background transparent --quality high -w 1200 -h 1500 -o internal/fritz/pcb_top.png kicad/tiny1616four.kicad_pcb
 
 vfo1: vfo1.hex
 smiley: smiley.hex
@@ -374,4 +380,4 @@ serve-pubweb: hex pubweb-bin
 	./pubweb --hex-dir=. --listen=':8080'
 
 clean:
-	rm -rf jerboa pubweb dist .build $(ROOT_HEX) $(SINGLE_HEX) $(THIRD_HEX) mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-disp-fft/*.o mod-disp-fft/*.bin mod-disp-dual/*.o mod-disp-dual/*.bin mod-disp-quad/*.o mod-disp-quad/*.bin mod-disp-quint/*.o mod-disp-quint/*.bin mod-disp-display/*.o mod-disp-display/*.bin mod-mod2/*.o mod-mod2/*.bin mod-mod3/*.o mod-mod3/*.bin mod-robots-t/*.o mod-robots-t/*.bin mod-tritone-player/*.o mod-tritone-player/*.bin mod-idle/*.o mod-idle/*.bin mod-third-*/*.o mod-third-*/*.bin
+	rm -rf jerboa pubweb fritz dist .build $(ROOT_HEX) $(SINGLE_HEX) $(THIRD_HEX) mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-disp-fft/*.o mod-disp-fft/*.bin mod-disp-dual/*.o mod-disp-dual/*.bin mod-disp-quad/*.o mod-disp-quad/*.bin mod-disp-quint/*.o mod-disp-quint/*.bin mod-disp-display/*.o mod-disp-display/*.bin mod-mod2/*.o mod-mod2/*.bin mod-mod3/*.o mod-mod3/*.bin mod-robots-t/*.o mod-robots-t/*.bin mod-tritone-player/*.o mod-tritone-player/*.bin mod-idle/*.o mod-idle/*.bin mod-third-*/*.o mod-third-*/*.bin

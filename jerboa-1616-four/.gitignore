@@ -2,6 +2,8 @@
 /jerboa.exe
 /pubweb
 /pubweb.exe
+/fritz
+/fritz.exe
 /dist/
 /.build/
 *.o

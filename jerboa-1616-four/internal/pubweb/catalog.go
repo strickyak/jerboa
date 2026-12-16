@@ -92,6 +92,12 @@ type Catalog struct {
 	byID    map[string]*FirmwareEntry
 }
 
+// AllFirmwareSpecs returns metadata for all allowlisted firmware entries and
+// their Third-Generation octal R/Y/G modes without requiring .hex files on disk.
+func AllFirmwareSpecs() []FirmwareEntry {
+	return allowlistedFirmwareSpecs()
+}
+
 // LoadCatalogFromDir loads allowlisted .hex files from hexDir using Go's
 // kernel-sandboxed os.OpenRoot so symlinks or relative escapes outside hexDir
 // are rejected by the OS.
