@@ -1,5 +1,5 @@
 // jerboa_third.h - Shared runtime for Third-Generation jerboa-1616-four modules
-// (`third/*.hex`: VCO, VCF, AMP, MISC, QUANTIZER, ARPEGGIO, TUNE, HARMONICS, FM, TRIANGLE, COMBO).
+// (`third/*.hex`: VCO, VCF, AMP, MISC, QUANTIZER, ARPEGGIO, TUNE, HARMONICS, FM, TRIANGLE, COMBO, POISSON).
 //
 // Features:
 //   1. Well-known 4-byte UPDI SRAM mailbox at fixed address 0x3800..0x3803
@@ -40,6 +40,7 @@ enum {
   THIRD_MOD_TRIANGLE  = 9U,
   THIRD_MOD_COMBO     = 10U,
   THIRD_MOD_VCF       = 11U,
+  THIRD_MOD_POISSON   = 12U,
 };
 
 // Reserve 4 uninitialized bytes in `.updi_mailbox` at SRAM 0x3800..0x3803.

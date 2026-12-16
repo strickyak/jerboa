@@ -22,8 +22,8 @@ func TestCatalogLoadsAndUniqueFingerprints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadCatalog(\"\") failed: %v", err)
 	}
-	if len(cat.Entries) != 48 {
-		t.Fatalf("expected 48 catalog entries (25 single + 12 root + 11 third), got %d", len(cat.Entries))
+	if len(cat.Entries) != 49 {
+		t.Fatalf("expected 49 catalog entries (25 single + 12 root + 12 third), got %d", len(cat.Entries))
 	}
 
 	// Verify every catalog entry has a concise ShortTitle sized for the 1500x800 Canvas UI,
@@ -510,6 +510,7 @@ func TestWebServerAPIEndToEnd(t *testing.T) {
 		{"Z", "third/triangle.hex", 1, "880Hz", "g", 7, "0.21Hz", "ryg"},
 		{"T", "third/combo.hex", 1, "TRI+E*+VCA", "g", 4, "RAND+BPF*", "r"},
 		{"X", "third/vcf.hex", 1, "BPF", "g", 6, "LPF", "ry"},
+		{"Y", "third/poisson.hex", 1, "P1/3", "g", 5, "WIND5", "rg"},
 	}
 	for _, tc := range thirdChecks {
 		flashReq := fmt.Sprintf(`{"port":"/dev/mockUSB1","assignments":[{"target":%q,"firmwareId":%q,"mode":%d}]}`,

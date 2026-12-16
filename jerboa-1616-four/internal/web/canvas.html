@@ -600,6 +600,7 @@
       const availH = listBottom - listTop;
 
       const totalRows = groups.reduce((acc, g) => acc + Math.ceil(g.tiles.length / 2), 0);
+      const denseSideHeaders = totalRows >= 37;
       const sideHeaders = totalRows >= 32;
       const megaDense = totalRows >= 29;
       const extremeDense = totalRows >= 25;
@@ -607,13 +608,13 @@
       const ultraDense = totalRows >= 18;
       const dense = totalRows >= 14;
       const hdrH = sideHeaders ? 0 : (megaDense ? 10 : (extremeDense ? 11 : (hyperDense ? 12 : (ultraDense ? 13 : (dense ? 15 : 17)))));
-      const groupGap = sideHeaders ? 5 : (megaDense ? 2.5 : (extremeDense ? 3 : (hyperDense ? 3.5 : (ultraDense ? 4.5 : (dense ? 5.5 : 8)))));
-      const rowGap = sideHeaders ? 2 : (megaDense ? 1.6 : (extremeDense ? 2 : (hyperDense ? 2.5 : (ultraDense ? 3 : (dense ? 3.5 : 4.5)))));
+      const groupGap = denseSideHeaders ? 3.5 : (sideHeaders ? 5 : (megaDense ? 2.5 : (extremeDense ? 3 : (hyperDense ? 3.5 : (ultraDense ? 4.5 : (dense ? 5.5 : 8))))));
+      const rowGap = denseSideHeaders ? 1.5 : (sideHeaders ? 2 : (megaDense ? 1.6 : (extremeDense ? 2 : (hyperDense ? 2.5 : (ultraDense ? 3 : (dense ? 3.5 : 4.5))))));
       const fixedOverhead =
         groups.length * hdrH +
         Math.max(0, groups.length - 1) * groupGap +
         Math.max(0, totalRows - groups.length) * rowGap;
-      const tileH = Math.max(15, Math.min(34, Math.floor((availH - fixedOverhead) / Math.max(1, totalRows))));
+      const tileH = Math.max(denseSideHeaders ? 14 : 15, Math.min(34, Math.floor((availH - fixedOverhead) / Math.max(1, totalRows))));
       const sideGutterW = sideHeaders ? 68 : 0;
       const tilesX = innerX + sideGutterW;
       const tilesW = innerW - sideGutterW;

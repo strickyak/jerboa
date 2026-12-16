@@ -57,7 +57,8 @@ THIRD_HEX := \
 	third/harmonics.hex \
 	third/fm.hex \
 	third/triangle.hex \
-	third/combo.hex
+	third/combo.hex \
+	third/poisson.hex
 
 ALL_HEX := $(ROOT_HEX) $(SINGLE_HEX) $(THIRD_HEX)
 
@@ -332,6 +333,13 @@ third/triangle.hex: mod-third-triangle/triangle.c firmware/jerboa1616.h firmware
 
 third/combo.hex: mod-third-combo/combo.c firmware/jerboa1616.h firmware/jerboa_third.h mod-vfo1/generated_vfo1_tables.h mod-third-vcf/generated_vcf_tables.h $(AVRLINK)
 	$(call build_third_hex,mod-third-combo/combo.c,)
+
+mod-third-poisson/generated_poisson_tables.h: cmd/make-poisson-tables/main.go
+	@mkdir -p mod-third-poisson
+	$(GOENV) go run ./cmd/make-poisson-tables > $@
+
+third/poisson.hex: mod-third-poisson/poisson.c firmware/jerboa1616.h firmware/jerboa_third.h mod-vfo1/generated_vfo1_tables.h mod-third-poisson/generated_poisson_tables.h $(AVRLINK)
+	$(call build_third_hex,mod-third-poisson/poisson.c,)
 
 # ---------------------------------------------------------------------------
 # Tests, Cross-Compilation & Hardware Helpers
