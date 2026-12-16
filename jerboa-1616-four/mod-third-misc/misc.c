@@ -1,39 +1,85 @@
-// envelope.c - Third-Generation Slew, Sample-Hold & ADSR Envelope Module
-// (`third/envelope.hex`) for jerboa-1616-four (ATtiny1616-MNR @ 20 MHz, 32 kHz).
+// misc.c - Third-Generation Slew, Sample-Hold, ADSR Envelope & Random Noise
+// (`third/misc.hex`) for jerboa-1616-four (ATtiny1616-MNR @ 20 MHz, 32 kHz).
 //
 // Octal modes (R=4, Y=2, G=1; steady continuous 10% PWM on R/Y/G LEDs;
 // instant UPDI mode switch via g_updi_mailbox.req_mode @ 0x3800):
-//   1 (001, g) : SLEW - Slew limiter / portamento glide (default)
-//   2 (010, y) : HOLD - Sample & Hold / Track & Hold
-//   4 (100, r) : ADSR - Gate-triggered Attack-Decay-Sustain-Release envelope
+//   1 (001, g  ) : SLEW - Slew limiter / portamento glide (default)
+//   2 (010, y  ) : HOLD - Sample & Hold / Track & Hold
+//   4 (100, r  ) : ADSR - Gate-triggered Attack-Decay-Sustain-Release envelope
+//   7 (111, ryg) : RAND - RC4 White Noise & Variable-Rate Stepped Random CV
 //
 // Inputs (8-bit ADC0 against internal VREF = +4.34 V):
-//   K (PA5 / AIN5): Glide speed (SLEW), sample threshold bias (HOLD), ADR duration (ADSR)
+//   K (PA5 / AIN5): Glide speed (SLEW), sample threshold bias (HOLD),
+//                   ADR duration (ADSR), noise S&H rate divider (RAND)
 //   A (PA7 / AIN7): Target CV (SLEW) or signal/CV to sample (HOLD)
-//   B (PA4 / AIN4): Glide rate CV (SLEW), sample gate/trigger (HOLD), envelope gate > +2.17 V (ADSR)
+//   B (PA4 / AIN4): Glide rate CV (SLEW), sample gate/trigger (HOLD),
+//                   envelope gate > +2.17 V (ADSR)
 //
 // Outputs:
-//   F (PA6 / DAC0.OUT): Slewed CV, held CV, or unipolar ADSR envelope CV (0 .. +4.34 V)
-//   L (PB4 + White LED): Slewing indicator (SLEW), holding indicator (HOLD), active gate (ADSR)
+//   F (PA6 / DAC0.OUT): Slewed CV, held CV, unipolar ADSR envelope CV, or
+//                       RC4 random noise / stepped random CV (0 .. +4.34 V)
+//   L (PB4 + White LED): Slewing indicator (SLEW), holding indicator (HOLD),
+//                        active gate (ADSR), or sparse random triggers (RAND)
 
 #include "../firmware/jerboa_third.h"
 
 #define TCB0_PERIOD_32KHZ (625U - 1U)
 
 enum {
-  ENV_MODE_SLEW = 1U, // 001: g
-  ENV_MODE_HOLD = 2U, // 010: y
-  ENV_MODE_ADSR = 4U, // 100: r
+  MISC_MODE_SLEW = 1U, // 001: g
+  MISC_MODE_HOLD = 2U, // 010: y
+  MISC_MODE_ADSR = 4U, // 100: r
+  MISC_MODE_RAND = 7U, // 111: ryg
 };
 
-#define ENV_VALID_MASK \
-  ((uint8_t)((1U << ENV_MODE_SLEW) | (1U << ENV_MODE_HOLD) | (1U << ENV_MODE_ADSR)))
+#define MISC_VALID_MASK \
+  ((uint8_t)((1U << MISC_MODE_SLEW) | (1U << MISC_MODE_HOLD) | \
+             (1U << MISC_MODE_ADSR) | (1U << MISC_MODE_RAND)))
 
-static const uint8_t ENV_MODE_ORDER[3] = {
-    ENV_MODE_SLEW,
-    ENV_MODE_HOLD,
-    ENV_MODE_ADSR,
+static const uint8_t MISC_MODE_ORDER[4] = {
+    MISC_MODE_SLEW,
+    MISC_MODE_HOLD,
+    MISC_MODE_ADSR,
+    MISC_MODE_RAND,
 };
+
+// RC4 Pseudo-Random Byte Generator (from mod2.c / jerboa-attiny85 random.h).
+static uint8_t g_rc4_state[256];
+static uint8_t g_rc4_x;
+static uint8_t g_rc4_y;
+
+static void rc4_init(void) {
+  static const uint8_t key[12] = {'R', 'a', 'n', 'd', 'o', 'm', 'S', 'e', 't', 'u', 'p', 0};
+  for (uint16_t i = 0U; i < 256U; i++) {
+    g_rc4_state[i] = (uint8_t)i;
+  }
+  g_rc4_x = 0U;
+  g_rc4_y = 0U;
+  uint8_t idx1 = 0U;
+  uint8_t idx2 = 0U;
+  for (uint16_t i = 0U; i < 256U; i++) {
+    idx2 = (uint8_t)(key[idx1] + g_rc4_state[i] + idx2);
+    uint8_t tmp = g_rc4_state[i];
+    g_rc4_state[i] = g_rc4_state[idx2];
+    g_rc4_state[idx2] = tmp;
+    idx1++;
+    if (idx1 >= 12U) {
+      idx1 = 0U;
+    }
+  }
+}
+
+static uint8_t rc4_next_byte(void) {
+  uint8_t x = (uint8_t)(g_rc4_x + 1U);
+  uint8_t sx = g_rc4_state[x];
+  uint8_t y = (uint8_t)(sx + g_rc4_y);
+  uint8_t sy = g_rc4_state[y];
+  g_rc4_state[x] = sy;
+  g_rc4_state[y] = sx;
+  g_rc4_x = x;
+  g_rc4_y = y;
+  return g_rc4_state[(uint8_t)(sx + sy)];
+}
 
 // Maximum 8.8 fixed-point slew change per 32 kHz tick (full-scale = 65280):
 //   idx 0 = 3 (~680 ms glide) -> idx 7 = 96 (~21 ms) -> idx 15 = 8192 (0.25 ms).
@@ -100,7 +146,9 @@ int main(void) {
   ADC0_MUXPOS = JERBOA_AIN_K;
   ADC0_COMMAND = ADC_STCONV_bm;
 
-  uint8_t mode = third_init_mode(THIRD_MOD_ENVELOPE, ENV_MODE_SLEW, ENV_VALID_MASK);
+  rc4_init();
+
+  uint8_t mode = third_init_mode(THIRD_MOD_MISC, MISC_MODE_SLEW, MISC_VALID_MASK);
   uint8_t rgb_on_mask = third_octal_rgb_on_mask(mode);
   uint8_t rgb_pwm_phase = 0U;
   bool btn_stable = jerboa_push_pressed();
@@ -111,6 +159,8 @@ int main(void) {
   uint8_t env_phase = 0U;
   uint16_t env16 = 0U;
   bool env_prev_gate = false;
+  uint16_t rand_wait = 0U;
+  uint8_t rand_val = rc4_next_byte();
 
   TCB0_CTRLA = 0x00;
   TCB0_CTRLB = TCB_CNTMODE_INT_gc;
@@ -132,7 +182,7 @@ int main(void) {
     jerboa_set_out_l(next_l);
     TCB0_INTFLAGS = TCB_CAPT_bm;
 
-    bool changed = third_poll_updi_mode(&mode, &rgb_on_mask, ENV_VALID_MASK);
+    bool changed = third_poll_updi_mode(&mode, &rgb_on_mask, MISC_VALID_MASK);
     third_tick_rgb_pwm10(&rgb_pwm_phase, rgb_on_mask);
 
     if ((ADC0_INTFLAGS & ADC_RESRDY_bm) != 0U) {
@@ -154,24 +204,27 @@ int main(void) {
     }
 
     if (third_poll_push_mode(
-            &mode, &rgb_on_mask, &btn_stable, &debounce_cnt, ENV_MODE_ORDER, 3U)) {
+            &mode, &rgb_on_mask, &btn_stable, &debounce_cnt, MISC_MODE_ORDER, 4U)) {
       changed = true;
     }
 
     if (changed) {
-      if (mode == ENV_MODE_SLEW) {
+      if (mode == MISC_MODE_SLEW) {
         slew16 = (uint16_t)in_a << 8;
-      } else if (mode == ENV_MODE_HOLD) {
+      } else if (mode == MISC_MODE_HOLD) {
         hold_val = in_a;
-      } else {
+      } else if (mode == MISC_MODE_ADSR) {
         env_phase = 0U;
         env16 = 0U;
         env_prev_gate = false;
+      } else {
+        rand_wait = 0U;
+        rand_val = rc4_next_byte();
       }
     }
 
     switch (mode) {
-    case ENV_MODE_SLEW: {
+    case MISC_MODE_SLEW: {
       uint16_t k_sum = (uint16_t)in_k + (uint16_t)in_b;
       if (k_sum > 255U) {
         k_sum = 255U;
@@ -203,7 +256,7 @@ int main(void) {
       break;
     }
 
-    case ENV_MODE_HOLD: {
+    case MISC_MODE_HOLD: {
       bool sample_now = ((uint16_t)in_b + (uint16_t)in_k) >= 0xE0U;
       if (sample_now) {
         hold_val = in_a;
@@ -215,7 +268,25 @@ int main(void) {
       break;
     }
 
-    default: { // ENV_MODE_ADSR (r)
+    case MISC_MODE_RAND: {
+      // K <= 32 runs at full 32 kHz white noise; higher K slows down to ~48 Hz S&H noise.
+      uint16_t wait_limit = 0U;
+      if (in_k > 32U) {
+        uint16_t d = (uint16_t)(in_k - 32U);
+        wait_limit = d + (d << 1); // 3 * (in_k - 32)
+      }
+      if (rand_wait >= wait_limit) {
+        rand_wait = 0U;
+        rand_val = rc4_next_byte();
+      } else {
+        rand_wait++;
+      }
+      next_dac = rand_val;
+      next_l = (rand_val > 240U);
+      break;
+    }
+
+    default: { // MISC_MODE_ADSR (r)
       const uint16_t sustain16 = 64U << 8;
       bool gate = (in_b > 128U);
       uint16_t atk_step = ENV_ATTACK_STEP[in_k >> 4];

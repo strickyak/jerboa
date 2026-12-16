@@ -22,8 +22,8 @@ func TestCatalogLoadsAndUniqueFingerprints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadCatalog(\"\") failed: %v", err)
 	}
-	if len(cat.Entries) != 46 {
-		t.Fatalf("expected 46 catalog entries (25 single + 12 root + 9 third), got %d", len(cat.Entries))
+	if len(cat.Entries) != 47 {
+		t.Fatalf("expected 47 catalog entries (25 single + 12 root + 10 third), got %d", len(cat.Entries))
 	}
 
 	// Verify every catalog entry has a concise ShortTitle sized for the 1500x800 Canvas UI,
@@ -490,7 +490,7 @@ func TestWebServerAPIEndToEnd(t *testing.T) {
 		t.Fatalf("expected ModeOnly=true fast UPDI switch to VCA2 [rg], got %+v", filterSwitchResp)
 	}
 
-	// 8. Third-Generation ENVELOPE, QUANTIZER, and ARPEGGIO: flash + seed + zero-flash fast mode switch.
+	// 8. Third-Generation MISC, QUANTIZER, ARPEGGIO, TUNE, HARMONICS, FM, and TRIANGLE: flash + seed + zero-flash fast mode switch.
 	thirdChecks := []struct {
 		target      string
 		fwID        string
@@ -501,13 +501,14 @@ func TestWebServerAPIEndToEnd(t *testing.T) {
 		switchLabel string
 		switchLED   string
 	}{
-		{"Z", "third/envelope.hex", 1, "SLEW", "g", 4, "ADSR", "r"},
+		{"Z", "third/misc.hex", 1, "SLEW", "g", 7, "RAND", "ryg"},
 		{"T", "third/quantizer.hex", 3, "CHROM", "yg", 7, "MIN6/9", "ryg"},
 		{"Z", "third/arpeggio.hex", 1, "MAJ_ARP", "g", 5, "EXT_MAJ", "rg"},
 		{"T", "third/tune.hex", 2, "FREUDE", "y", 4, "NACHT", "r"},
 		{"X", "third/harmonics.hex", 1, "ODD", "g", 4, "ALL", "r"},
 		{"Y", "third/fm.hex", 1, "FM1:1", "g", 6, "BELL", "ry"},
 		{"Z", "third/triangle.hex", 1, "880Hz", "g", 7, "0.21Hz", "ryg"},
+		{"T", "third/combo.hex", 1, "TRI+E*+VCA", "g", 7, "LFO:T+T*+S", "ryg"},
 	}
 	for _, tc := range thirdChecks {
 		flashReq := fmt.Sprintf(`{"port":"/dev/mockUSB1","assignments":[{"target":%q,"firmwareId":%q,"mode":%d}]}`,

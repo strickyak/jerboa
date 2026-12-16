@@ -49,13 +49,14 @@ SINGLE_HEX := \
 THIRD_HEX := \
 	third/vco.hex \
 	third/filter.hex \
-	third/envelope.hex \
+	third/misc.hex \
 	third/quantizer.hex \
 	third/arpeggio.hex \
 	third/tune.hex \
 	third/harmonics.hex \
 	third/fm.hex \
-	third/triangle.hex
+	third/triangle.hex \
+	third/combo.hex
 
 ALL_HEX := $(ROOT_HEX) $(SINGLE_HEX) $(THIRD_HEX)
 
@@ -284,8 +285,8 @@ third/vco.hex: mod-third-vco/vco.c firmware/jerboa1616.h firmware/jerboa_third.h
 third/filter.hex: mod-third-filter/filter.c firmware/jerboa1616.h firmware/jerboa_third.h $(AVRLINK)
 	$(call build_third_hex,mod-third-filter/filter.c,)
 
-third/envelope.hex: mod-third-envelope/envelope.c firmware/jerboa1616.h firmware/jerboa_third.h $(AVRLINK)
-	$(call build_third_hex,mod-third-envelope/envelope.c,)
+third/misc.hex: mod-third-misc/misc.c firmware/jerboa1616.h firmware/jerboa_third.h $(AVRLINK)
+	$(call build_third_hex,mod-third-misc/misc.c,)
 
 third/quantizer.hex: mod-third-quantizer/quantizer.c firmware/jerboa1616.h firmware/jerboa_third.h mod-mod3/generated_mod3_tables.h $(AVRLINK)
 	$(call build_third_hex,mod-third-quantizer/quantizer.c,)
@@ -320,6 +321,9 @@ mod-third-triangle/generated_triangle_tables.h: cmd/make-triangle-tables/main.go
 
 third/triangle.hex: mod-third-triangle/triangle.c firmware/jerboa1616.h firmware/jerboa_third.h mod-third-triangle/generated_triangle_tables.h $(AVRLINK)
 	$(call build_third_hex,mod-third-triangle/triangle.c,)
+
+third/combo.hex: mod-third-combo/combo.c firmware/jerboa1616.h firmware/jerboa_third.h mod-vfo1/generated_vfo1_tables.h $(AVRLINK)
+	$(call build_third_hex,mod-third-combo/combo.c,)
 
 # ---------------------------------------------------------------------------
 # Tests, Cross-Compilation & Hardware Helpers
