@@ -22,6 +22,7 @@ func TestFirmwareHexIntegrity(t *testing.T) {
 		{"mod-disp-dual/dual.o", "dual.hex"},
 		{"mod-disp-quad/quad.o", "quad.hex"},
 		{"mod-disp-quint/quint.o", "quint.hex"},
+		{"mod-disp-display/display.o", "display.hex"},
 		{"mod-mod2/mod2.o", "mod2.hex"},
 		{"mod-mod3/mod3.o", "mod3.hex"},
 		{"mod-robots-t/robots_t.o", "robots_t.hex"},

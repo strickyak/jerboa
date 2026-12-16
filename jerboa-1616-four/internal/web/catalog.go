@@ -244,6 +244,21 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		// Display / Oscilloscope MCU D
 		// -----------------------------------------------------------------
 		{
+			ID:         "display.hex",
+			ShortTitle: "Display (4-Mode)",
+			Title:      "display.hex — 4-Mode 3-Stack, Scope, FFT & Lissajous X-Y (PUSH)",
+			Category:   "OLED Display (MCU D)",
+			Role:       RoleDisplay,
+			SingleMode: false,
+			Summary:    "4 PUSH-cycled modes: 1=3-stack (A, B, A+B FFT, default); 2=Full Scope; 3=Full FFT; 4=Left 64x64 A-vs-B Lissajous + Right A(t)/B(t).",
+			Pins: PinDoc{
+				A:    "SCOPE IN A (Trace A, FFT sum, and Mode 4 horizontal X axis)",
+				B:    "SCOPE IN B (Trace B, FFT sum, and Mode 4 vertical Y axis)",
+				Push: "Cycles M1 (3-Stack) -> M2 (Scope) -> M3 (FFT) -> M4 (X-Y Lissajous)",
+				LEDs: "Drives 128x64 I2C SSD1306 OLED on J8",
+			},
+		},
+		{
 			ID:         "quint.hex",
 			ShortTitle: "Quint (5-Mode)",
 			Title:      "quint.hex — 5-Mode Scope, FFT & Lissajous X-Y Bundle (PUSH)",

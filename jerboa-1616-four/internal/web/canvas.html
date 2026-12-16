@@ -3,143 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Jerboa-1616-Four // Canvas Mode (1500x800)</title>
+  <title>Jerboa-1616-Four</title>
   <style>
-    :root {
-      --bg: #0b0e14;
-      --bg-bar: #121722;
-      --border: #263144;
-      --text: #e6edf3;
-      --text-dim: #8b949e;
-      --accent: #4cc9f0;
-      --purple: #c77dff;
-      --green: #3fb950;
-      --amber: #e09f3e;
-      --red: #f85149;
-      --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-    }
-
     * { box-sizing: border-box; }
 
     body {
       margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--sans);
+      background: #0b0e14;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
       min-height: 100vh;
       display: flex;
-      flex-direction: column;
       align-items: center;
-    }
-
-    header.topbar {
-      width: 100%;
-      max-width: 1524px;
-      padding: 10px 14px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .brand-mark {
-      font-family: var(--mono);
-      font-weight: 800;
-      font-size: 0.96rem;
-      letter-spacing: 0.04em;
-      color: var(--accent);
-      background: rgba(76, 201, 240, 0.1);
-      border: 1px solid rgba(76, 201, 240, 0.35);
-      padding: 4px 10px;
-      border-radius: 6px;
-    }
-
-    .mode-pill {
-      font-family: var(--mono);
-      font-size: 0.78rem;
-      font-weight: 700;
-      color: #d2a8ff;
-      background: rgba(199, 125, 255, 0.12);
-      border: 1px solid rgba(199, 125, 255, 0.35);
-      padding: 3px 9px;
-      border-radius: 999px;
-    }
-
-    .brand-sub {
-      color: var(--text-dim);
-      font-size: 0.84rem;
-    }
-
-    .top-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .queue-pill {
-      font-family: var(--mono);
-      font-size: 0.78rem;
-      padding: 5px 10px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--bg-bar);
-      color: var(--text-dim);
-    }
-
-    .queue-pill.active {
-      color: #ffd166;
-      border-color: var(--amber);
-      background: rgba(224, 159, 62, 0.16);
-    }
-
-    button, a.btn-link {
-      font-family: inherit;
-      font-size: 0.84rem;
-      font-weight: 600;
-      border-radius: 6px;
-      cursor: pointer;
-      border: 1px solid var(--border);
-      background: #1c2433;
-      color: var(--text);
-      padding: 6px 12px;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      transition: background 0.12s, border-color 0.12s, opacity 0.12s;
-    }
-
-    button:hover:not(:disabled), a.btn-link:hover {
-      background: #263146;
-      border-color: #435575;
-    }
-
-    button:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-
-    a.btn-link.expert {
-      border-color: rgba(76, 201, 240, 0.4);
-      color: var(--accent);
-    }
-
-    .canvas-wrap {
-      width: 100%;
-      max-width: 1524px;
-      padding: 0 12px 16px;
-      display: flex;
       justify-content: center;
+      padding: 10px;
     }
 
     #jerboa-canvas {
@@ -149,8 +26,8 @@
       aspect-ratio: 1500 / 800;
       background: #0e131b;
       border: 1.5px solid #263246;
-      border-radius: 12px;
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+      border-radius: 10px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
       display: block;
       user-select: none;
       -webkit-user-select: none;
@@ -158,22 +35,7 @@
   </style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-mark">JERBOA-1616-FOUR</span>
-      <span class="mode-pill">CANVAS MODE</span>
-      <span class="brand-sub" id="subtitle">Loading firmware catalog &amp; scanning USB boards...</span>
-    </div>
-    <div class="top-actions">
-      <span id="queue-pill" class="queue-pill">Queue: Idle</span>
-      <button id="btn-rescan" type="button" onclick="scanBoards()">Rescan USB Boards</button>
-      <a class="btn-link expert" href="/expert">Expert Mode &rarr;</a>
-    </div>
-  </header>
-
-  <div class="canvas-wrap">
-    <canvas id="jerboa-canvas" width="1500" height="800"></canvas>
-  </div>
+  <canvas id="jerboa-canvas" width="1500" height="800"></canvas>
 
   <script>
     const CANVAS_W = 1500;
@@ -186,8 +48,9 @@
       catalog: [],
       catalogById: {},
       boards: [],
-      skippedPorts: [],
       scanning: false,
+      visitingLeds: false,
+      visitingPort: "",
       errorMsg: "",
 
       // Currently selected section: { port: string, target: "D"|"X"|"Y"|"Z"|"T" } or null
@@ -197,18 +60,17 @@
       hovered: null,
 
       // Flash queue jobs:
-      // { id, port, boardNum, boardId, target, firmwareId, shortTitle, status: 'queued'|'flashing' }
+      // { id, port, target, firmwareId, shortTitle, status: 'queued'|'flashing' }
       queue: [],
       nextJobId: 1,
       drainingPorts: {},
-      identifyingPorts: {},
 
       // Recent completion status per port+target:
       // key `${port}::${target}` -> { kind: 'ok'|'err', text: string, until: timestamp }
       recentStatus: {},
 
-      // Bottom status banner text
-      lastActivity: "Click D, X, Y, Z, or T on any connected board to choose firmware from the left bar."
+      // Wide bottom info line text
+      lastActivity: ""
     };
 
     let hitRegions = [];
@@ -310,12 +172,12 @@
 
     function groupVoiceCandidates(entries) {
       const buckets = [
-        { title: "OSCILLATORS & LFOS (GREEN LED)", match: e => e.category.startsWith("Oscillators"), items: [] },
-        { title: "FILTERS, VCAS & AUDIO FX", match: e => e.category.startsWith("Filters"), items: [] },
-        { title: "ENVELOPES & CV UTILITIES", match: e => e.category.startsWith("Envelopes"), items: [] },
-        { title: "1V/OCT QUANTIZERS & ARPEGGIOS", match: e => e.category.startsWith("Pitch"), items: [] },
-        { title: "SEQUENCERS, TRITONE & STANDBY", match: e => e.category.startsWith("Sequencers") || e.role === "any", items: [] },
-        { title: "MULTI-MODE BUNDLES (PUSH + RYG)", match: e => !e.singleMode, items: [] }
+        { title: "OSCILLATORS & LFOS", match: e => e.category.startsWith("Oscillators"), items: [] },
+        { title: "FILTERS, VCAS & FX", match: e => e.category.startsWith("Filters"), items: [] },
+        { title: "ENVELOPES & CV", match: e => e.category.startsWith("Envelopes"), items: [] },
+        { title: "QUANTIZERS & ARPS", match: e => e.category.startsWith("Pitch"), items: [] },
+        { title: "SEQUENCERS & TRITONE", match: e => e.category.startsWith("Sequencers") || e.role === "any", items: [] },
+        { title: "MULTI-MODE BUNDLES", match: e => !e.singleMode, items: [] }
       ];
       const leftovers = [];
       for (const e of entries) {
@@ -324,7 +186,7 @@
         else leftovers.push(e);
       }
       if (leftovers.length) {
-        buckets.push({ title: "OTHER MODULES", items: leftovers });
+        buckets.push({ title: "OTHER", items: leftovers });
       }
       for (const b of buckets) {
         if (b.title.startsWith("SEQUENCERS")) {
@@ -346,38 +208,9 @@
       return out;
     }
 
-    function updateTopHeaderControls() {
-      const pill = document.getElementById("queue-pill");
-      const rescanBtn = document.getElementById("btn-rescan");
-      const flashingCount = state.queue.filter(j => j.status === "flashing").length;
-      const queuedCount = state.queue.filter(j => j.status === "queued").length;
-
-      if (flashingCount === 0 && queuedCount === 0) {
-        pill.className = "queue-pill";
-        pill.textContent = "Queue: Idle";
-      } else {
-        pill.className = "queue-pill active";
-        const parts = [];
-        if (flashingCount > 0) parts.push(`${flashingCount} flashing`);
-        if (queuedCount > 0) parts.push(`${queuedCount} queued`);
-        pill.textContent = "Queue: " + parts.join(" • ");
-      }
-
-      rescanBtn.disabled = state.scanning || flashingCount > 0 || queuedCount > 0;
-      rescanBtn.textContent = state.scanning ? "Scanning..." : "Rescan USB Boards";
-
-      const sub = document.getElementById("subtitle");
-      if (state.scanning) {
-        sub.textContent = "Scanning USB SerialUPDI ports...";
-      } else {
-        sub.textContent = `${state.boards.length} board(s) ordered left-to-right by D serial • ${state.catalog.length} firmwares`;
-      }
-    }
-
     function needsAnimation() {
-      if (state.scanning) return true;
+      if (state.scanning || state.visitingLeds) return true;
       if (state.queue.length > 0) return true;
-      if (Object.values(state.identifyingPorts).some(Boolean)) return true;
       const now = performance.now();
       for (const k of Object.keys(state.recentStatus)) {
         if (state.recentStatus[k].until > now) return true;
@@ -398,42 +231,36 @@
     }
 
     function getSelectedBoardAndSlot() {
-      if (!state.selected) return { board: null, boardIndex: -1, slot: null };
-      const idx = state.boards.findIndex(b => b.port === state.selected.port);
-      if (idx < 0) return { board: null, boardIndex: -1, slot: null };
-      const board = state.boards[idx];
+      if (!state.selected) return { board: null, slot: null };
+      const board = state.boards.find(b => b.port === state.selected.port) || null;
+      if (!board) return { board: null, slot: null };
       const slot = (board.targets || []).find(t => t.target === state.selected.target) || null;
-      return { board, boardIndex: idx, slot };
+      return { board, slot };
     }
 
-    function enqueueFlash(board, boardIndex, target, entry) {
+    function enqueueFlash(board, target, entry) {
       if (!board || !entry) return;
 
-      // If an unstarted ('queued') job already exists for this exact (port, target),
-      // update it to the newly chosen firmware so rapid re-clicks coalesce cleanly.
       const existingQueued = state.queue.find(
         j => j.port === board.port && j.target === target && j.status === "queued"
       );
       if (existingQueued) {
         existingQueued.firmwareId = entry.id;
         existingQueued.shortTitle = entry.shortTitle || entry.id;
-        state.lastActivity = `Updated queued job for Board #${boardIndex + 1} [${target}] -> ${existingQueued.shortTitle} (${entry.id}).`;
+        state.lastActivity = `Queued ${target} <- ${existingQueued.shortTitle} (${entry.id})`;
       } else {
         state.queue.push({
           id: state.nextJobId++,
           port: board.port,
-          boardNum: boardIndex + 1,
-          boardId: board.boardId,
           target,
           firmwareId: entry.id,
           shortTitle: entry.shortTitle || entry.id,
           status: "queued"
         });
-        state.lastActivity = `Queued Board #${boardIndex + 1} [${target}] <- ${entry.shortTitle || entry.id} (${entry.id}).`;
+        state.lastActivity = `Queued ${target} <- ${entry.shortTitle || entry.id} (${entry.id})`;
       }
 
       delete state.recentStatus[`${board.port}::${target}`];
-      updateTopHeaderControls();
       requestRender();
       drainPortQueue(board.port);
     }
@@ -448,8 +275,7 @@
           if (!job) break;
 
           job.status = "flashing";
-          state.lastActivity = `Flashing Board #${job.boardNum} (${port}) [${job.target}] <- ${job.firmwareId}...`;
-          updateTopHeaderControls();
+          state.lastActivity = `Flashing ${job.target} <- ${job.firmwareId}...`;
           requestRender();
 
           try {
@@ -468,10 +294,10 @@
               const errText = (r && r.error) || data.error || "Flash failed";
               state.recentStatus[`${job.port}::${job.target}`] = {
                 kind: "err",
-                text: `Error: ${errText}`,
+                text: "Error",
                 until: performance.now() + 6000
               };
-              state.lastActivity = `ERROR on Board #${job.boardNum} [${job.target}]: ${errText}`;
+              state.lastActivity = `Error flashing ${job.target}: ${errText}`;
             } else if (r) {
               const board = state.boards.find(b => b.port === job.port);
               if (board && Array.isArray(board.targets)) {
@@ -486,56 +312,66 @@
               }
               state.recentStatus[`${job.port}::${job.target}`] = {
                 kind: "ok",
-                text: `Verified (${r.durationMs} ms)`,
-                until: performance.now() + 2800
+                text: "Verified",
+                until: performance.now() + 2400
               };
-              state.lastActivity = `Verified Board #${job.boardNum} [${job.target}] <- ${job.shortTitle} (${r.bytes} B in ${r.durationMs} ms).`;
+              state.lastActivity = `Verified ${job.target} <- ${job.shortTitle} (${r.bytes} B in ${r.durationMs} ms)`;
             }
           } catch (err) {
             state.recentStatus[`${job.port}::${job.target}`] = {
               kind: "err",
-              text: `Error: ${err.message}`,
+              text: "Error",
               until: performance.now() + 6000
             };
-            state.lastActivity = `Network error flashing Board #${job.boardNum} [${job.target}]: ${err.message}`;
+            state.lastActivity = `Error flashing ${job.target}: ${err.message}`;
           } finally {
             const idx = state.queue.findIndex(j => j.id === job.id);
             if (idx >= 0) state.queue.splice(idx, 1);
-            updateTopHeaderControls();
             requestRender();
           }
         }
       } finally {
         state.drainingPorts[port] = false;
-        updateTopHeaderControls();
         requestRender();
       }
     }
 
-    async function identifyBoard(port, boardNum) {
-      if (state.identifyingPorts[port] || state.drainingPorts[port]) return;
-      state.identifyingPorts[port] = true;
-      state.lastActivity = `Walking R/Y/G/L/M LEDs on Board #${boardNum} (${port})...`;
+    async function visitAllBoardLeds() {
+      if (state.visitingLeds || state.scanning || state.queue.length > 0 || !state.boards.length) {
+        return;
+      }
+      state.visitingLeds = true;
+      state.lastActivity = "Visiting LEDs...";
       requestRender();
+
       try {
-        const res = await fetch("/api/identify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ port, target: "ALL" })
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Identify failed");
-        state.lastActivity = `Walked LEDs on Board #${boardNum} (${port}) [${data.targets}] in ${data.durationMs} ms.`;
+        // Walk X -> Y -> Z -> T LEDs on each connected board in left-to-right order.
+        const snapshot = [...state.boards];
+        for (const b of snapshot) {
+          state.visitingPort = b.port;
+          requestRender();
+          const res = await fetch("/api/identify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ port: b.port, target: "ALL" })
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || "Visit LEDs failed");
+          }
+        }
+        state.lastActivity = "Finished visiting LEDs.";
       } catch (err) {
-        state.lastActivity = `Identify error on Board #${boardNum}: ${err.message}`;
+        state.lastActivity = "Visit LEDs error: " + err.message;
       } finally {
-        state.identifyingPorts[port] = false;
+        state.visitingPort = "";
+        state.visitingLeds = false;
         requestRender();
       }
     }
 
     // -------------------------------------------------------------------------
-    // 1500 x 800 Canvas Renderer
+    // 1500 x 800 Spartan Canvas Renderer
     // -------------------------------------------------------------------------
 
     function drawCanvas(now = performance.now()) {
@@ -544,107 +380,103 @@
 
       const pulse = 0.5 + 0.5 * Math.sin(now / 180);
 
-      // Background + subtle dot grid
       ctx.fillStyle = "#0d1219";
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-      ctx.fillStyle = "rgba(76, 110, 155, 0.10)";
-      for (let gx = 24; gx < CANVAS_W; gx += 28) {
-        for (let gy = 24; gy < CANVAS_H - 48; gy += 28) {
-          ctx.fillRect(gx, gy, 1.5, 1.5);
-        }
-      }
-
-      // Layout geometry:
-      // Left firmware sidebar: x=14..384 (width 370), y=14..748 (height 734)
-      // Visual gap:            x=384..414 (30 px gap)
-      // Connected boards:      x=414..1486 (width 1072), y=14..748 (height 734)
-      // Bottom info bar:       x=14..1486, y=756..790 (height 34)
+      // Left bar:         x=14..384 (width 370), y=14..748 (height 734)
+      // Gap:              x=384..414 (30 px)
+      // Connected boards: x=414..1486 (width 1072), y=14..748 (height 734)
+      // Bottom info bar:  x=14..1486, y=756..788 (height 32)
       drawLeftSidebar(14, 14, 370, 734, pulse);
       drawBoardsArea(414, 14, 1072, 734, pulse, now);
       drawBottomBar(14, 756, 1472, 32);
     }
 
     function drawLeftSidebar(x, y, w, h, pulse) {
-      fillStrokeRoundRect(x, y, w, h, 10, "#131a24", "#273347", 1.5);
+      fillStrokeRoundRect(x, y, w, h, 9, "#131a24", "#273347", 1.5);
 
-      const { board, boardIndex, slot } = getSelectedBoardAndSlot();
       const padX = 12;
       const innerX = x + padX;
       const innerW = w - padX * 2;
 
+      // Top of left bar: [Scan USB] and [Visit LEDs] buttons
+      const topBusy = state.scanning || state.visitingLeds || state.queue.length > 0;
+      const scanHover = state.hovered && state.hovered.kind === "scan";
+      const btnRect = { x: innerX, y: y + 10, w: 112, h: 28 };
+
+      fillStrokeRoundRect(
+        btnRect.x,
+        btnRect.y,
+        btnRect.w,
+        btnRect.h,
+        6,
+        topBusy ? "#161d29" : (scanHover ? "#263349" : "#1c2637"),
+        scanHover && !topBusy ? "#4cc9f0" : "#34455f",
+        1.2
+      );
+
+      ctx.fillStyle = topBusy ? "#6e7681" : "#e6edf3";
+      ctx.font = "600 12.5px -apple-system, BlinkMacSystemFont, sans-serif";
+      const scanLabel = state.scanning ? "Scanning..." : "Scan USB";
+      const slw = ctx.measureText(scanLabel).width;
+      ctx.fillText(scanLabel, btnRect.x + (btnRect.w - slw) / 2, btnRect.y + 18.5);
+
+      if (!topBusy) {
+        hitRegions.push({ kind: "scan", rect: btnRect });
+      }
+
+      const visitBusy = topBusy || state.boards.length === 0;
+      const visitHover = state.hovered && state.hovered.kind === "visit_leds";
+      const visitRect = { x: innerX + 122, y: y + 10, w: 112, h: 28 };
+
+      fillStrokeRoundRect(
+        visitRect.x,
+        visitRect.y,
+        visitRect.w,
+        visitRect.h,
+        6,
+        visitBusy ? "#161d29" : (visitHover ? "#263349" : "#1c2637"),
+        state.visitingLeds ? "#ffd166" : (visitHover && !visitBusy ? "#4cc9f0" : "#34455f"),
+        1.2
+      );
+
+      ctx.fillStyle = state.visitingLeds ? "#ffd166" : (visitBusy ? "#6e7681" : "#e6edf3");
+      ctx.font = "600 12.5px -apple-system, BlinkMacSystemFont, sans-serif";
+      const visitLabel = state.visitingLeds ? "Visiting..." : "Visit LEDs";
+      const vlw = ctx.measureText(visitLabel).width;
+      ctx.fillText(visitLabel, visitRect.x + (visitRect.w - vlw) / 2, visitRect.y + 18.5);
+
+      if (!visitBusy) {
+        hitRegions.push({ kind: "visit_leds", rect: visitRect });
+      }
+
+      ctx.strokeStyle = "#233044";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(innerX, y + 47);
+      ctx.lineTo(innerX + innerW, y + 47);
+      ctx.stroke();
+
+      const { board, slot } = getSelectedBoardAndSlot();
       if (!board || !slot) {
-        // Unselected prompt state
-        ctx.fillStyle = "#8b949e";
-        ctx.font = "700 12px ui-monospace, monospace";
-        ctx.fillText("FIRMWARE CANDIDATES", innerX, y + 28);
-
-        ctx.strokeStyle = "#243043";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(innerX, y + 38);
-        ctx.lineTo(innerX + innerW, y + 38);
-        ctx.stroke();
-
-        fillStrokeRoundRect(innerX, y + 58, innerW, 178, 9, "#0f151e", "#253246", 1);
-
-        ctx.fillStyle = "#e6edf3";
-        ctx.font = "700 15px -apple-system, BlinkMacSystemFont, sans-serif";
-        ctx.fillText("Select a Board Section", innerX + 16, y + 88);
-
-        ctx.fillStyle = "#9aa4b2";
-        ctx.font = "400 13px -apple-system, BlinkMacSystemFont, sans-serif";
-        const steps = [
-          "1. Click D, X, Y, Z, or T on any board",
-          "   to the right.",
-          "2. That section highlights and this left",
-          "   bar fills with compatible firmwares.",
-          "3. Click any candidate here to queue",
-          "   flashing immediately."
-        ];
-        steps.forEach((line, i) => {
-          ctx.fillText(line, innerX + 16, y + 116 + i * 18);
-        });
-
-        drawQueueSummaryCard(innerX, y + 256, innerW, h - 270);
         return;
       }
 
       const isDisplay = slot.target === "D";
       const accent = isDisplay ? "#c77dff" : "#4cc9f0";
-
-      // Selected section header
-      ctx.fillStyle = accent;
-      ctx.font = "800 13px ui-monospace, monospace";
-      const hdr = `BOARD #${boardIndex + 1} (${board.boardId}) • SECTION ${slot.target}`;
-      ctx.fillText(truncateText(hdr, innerW), innerX, y + 24);
-
-      const curShort = shortNameForSlot(slot);
-      const curId = slot.detectedFirmwareId ? ` (${slot.detectedFirmwareId})` : "";
-      ctx.fillStyle = "#9aa4b2";
-      ctx.font = "500 12px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText(truncateText(`On chip: ${curShort}${curId}`, innerW), innerX, y + 43);
-
-      ctx.strokeStyle = "#253246";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(innerX, y + 53);
-      ctx.lineTo(innerX + innerW, y + 53);
-      ctx.stroke();
-
       const entries = candidatesForTarget(slot.target);
       const slotJobs = jobsForSlot(board.port, slot.target);
       const flashingFw = slotJobs.find(s => s.job.status === "flashing")?.job.firmwareId || "";
       const queuedFwSet = new Set(slotJobs.filter(s => s.job.status === "queued").map(s => s.job.firmwareId));
 
-      const listTop = y + 63;
+      const listTop = y + 56;
       const listBottom = y + h - 10;
       const availH = listBottom - listTop;
 
       if (isDisplay) {
-        // Single-column rich tiles for Display MCU D (7 candidates)
-        const gap = 8;
-        const tileH = Math.min(58, Math.floor((availH - gap * (entries.length - 1)) / Math.max(1, entries.length)));
+        // Single-column tiles for Display MCU D (8 candidates)
+        const gap = 7;
+        const tileH = Math.min(48, Math.floor((availH - gap * (entries.length - 1)) / Math.max(1, entries.length)));
         let cy = listTop;
 
         for (const e of entries) {
@@ -655,8 +487,8 @@
           const isQueued = queuedFwSet.has(e.id);
 
           let fill = isHovered ? "#1d2738" : "#17202e";
-          let stroke = isHovered ? accent : "#2b3950";
-          let lw = 1.25;
+          let stroke = isHovered ? accent : "#2a374d";
+          let lw = 1.2;
           if (isFlashing) {
             fill = `rgba(76, 201, 240, ${0.14 + 0.10 * pulse})`;
             stroke = "#4cc9f0";
@@ -671,31 +503,15 @@
             lw = 1.6;
           }
 
-          fillStrokeRoundRect(rect.x, rect.y, rect.w, rect.h, 7, fill, stroke, lw);
+          fillStrokeRoundRect(rect.x, rect.y, rect.w, rect.h, 6, fill, stroke, lw);
 
-          // Title + right status tag
-          let tag = "";
-          let tagColor = "#8b949e";
-          if (isFlashing) { tag = "FLASHING"; tagColor = "#4cc9f0"; }
-          else if (isQueued) { tag = "QUEUED"; tagColor = "#ffd166"; }
-          else if (isOnChip) { tag = "ON CHIP"; tagColor = "#7ee787"; }
+          ctx.font = "600 13.5px -apple-system, BlinkMacSystemFont, sans-serif";
+          ctx.fillStyle = isOnChip ? "#aff5b4" : "#e6edf3";
+          ctx.fillText(truncateText(e.shortTitle || e.id, rect.w - 22), rect.x + 11, rect.y + 19);
 
-          ctx.font = "700 13.5px -apple-system, BlinkMacSystemFont, sans-serif";
-          ctx.fillStyle = "#e6edf3";
-          const maxTitleW = tag ? rect.w - 92 : rect.w - 22;
-          ctx.fillText(truncateText(e.shortTitle || e.id, maxTitleW), rect.x + 11, rect.y + 21);
-
-          if (tag) {
-            ctx.font = "700 10.5px ui-monospace, monospace";
-            ctx.fillStyle = tagColor;
-            const tw = ctx.measureText(tag).width;
-            ctx.fillText(tag, rect.x + rect.w - tw - 10, rect.y + 20);
-          }
-
-          ctx.font = "400 11.5px ui-monospace, monospace";
+          ctx.font = "400 11px ui-monospace, monospace";
           ctx.fillStyle = "#8b949e";
-          const subLine = `${e.id} • ${(e.flashBytes / 1024).toFixed(1)} KB`;
-          ctx.fillText(truncateText(subLine, rect.w - 22), rect.x + 11, rect.y + 40);
+          ctx.fillText(truncateText(e.id, rect.w - 22), rect.x + 11, rect.y + 36);
 
           hitRegions.push({
             kind: "candidate",
@@ -703,14 +519,13 @@
             entry: e,
             port: board.port,
             board,
-            boardIndex,
             target: slot.target
           });
 
           cy += tileH + gap;
         }
       } else {
-        // Categorized 2-column compact tile grid for Voice X, Y, Z, T (all 30 fit cleanly!)
+        // Categorized 2-column compact tile grid for Voice X, Y, Z, T (30 candidates)
         const groups = groupVoiceCandidates(entries);
         const totalRows = groups.reduce((acc, g) => acc + Math.ceil(g.items.length / 2), 0);
         const hdrH = 15;
@@ -724,7 +539,7 @@
         let cy = listTop;
         for (let gi = 0; gi < groups.length; gi++) {
           const g = groups[gi];
-          ctx.fillStyle = "#7d8897";
+          ctx.fillStyle = "#778291";
           ctx.font = "700 10px ui-monospace, monospace";
           ctx.fillText(truncateText(g.title, innerW), innerX, cy + 10);
           cy += hdrH;
@@ -764,11 +579,10 @@
 
             fillStrokeRoundRect(rect.x, rect.y, rect.w, rect.h, 5, fill, stroke, lw);
 
-            // Left indicator dot (shows active/queued state or Green-LED vs RYG bundle)
             const dotX = rect.x + 10;
             const dotY = rect.y + rect.h / 2;
             ctx.beginPath();
-            ctx.arc(dotX, dotY, 3.3, 0, Math.PI * 2);
+            ctx.arc(dotX, dotY, 3.1, 0, Math.PI * 2);
             if (isFlashing) ctx.fillStyle = "#4cc9f0";
             else if (isQueued) ctx.fillStyle = "#ffd166";
             else if (isOnChip) ctx.fillStyle = "#3fb950";
@@ -779,15 +593,18 @@
 
             ctx.font = "600 12px -apple-system, BlinkMacSystemFont, sans-serif";
             ctx.fillStyle = isOnChip ? "#aff5b4" : "#e6edf3";
-            const label = e.shortTitle || e.id;
-            ctx.fillText(truncateText(label, rect.w - 24), rect.x + 19, rect.y + Math.round(rect.h / 2) + 4);
+            ctx.fillText(
+              truncateText(e.shortTitle || e.id, rect.w - 24),
+              rect.x + 19,
+              rect.y + Math.round(rect.h / 2) + 4
+            );
 
             hitRegions.push({
               kind: "candidate",
               rect,
               entry: e,
+              port: board.port,
               board,
-              boardIndex,
               target: slot.target
             });
 
@@ -800,149 +617,43 @@
       }
     }
 
-    function drawQueueSummaryCard(x, y, w, maxH) {
-      if (!state.queue.length) return;
-      const boxH = Math.min(maxH, 40 + state.queue.length * 22);
-      fillStrokeRoundRect(x, y, w, boxH, 8, "#0f151e", "#2b3950", 1);
-      ctx.fillStyle = "#ffd166";
-      ctx.font = "700 11px ui-monospace, monospace";
-      ctx.fillText(`ACTIVE FLASH QUEUE (${state.queue.length})`, x + 12, y + 20);
-
-      let ry = y + 40;
-      for (const j of state.queue) {
-        if (ry > y + boxH - 8) break;
-        ctx.fillStyle = j.status === "flashing" ? "#4cc9f0" : "#c9d1d9";
-        ctx.font = "400 11.5px ui-monospace, monospace";
-        const prefix = j.status === "flashing" ? "FLASH" : "WAIT ";
-        const txt = `${prefix} B#${j.boardNum}[${j.target}] <- ${j.shortTitle}`;
-        ctx.fillText(truncateText(txt, w - 24), x + 12, ry);
-        ry += 20;
-      }
-    }
-
     function drawBoardsArea(areaX, areaY, areaW, areaH, pulse, now) {
-      if (state.errorMsg && !state.boards.length) {
-        fillStrokeRoundRect(areaX, areaY, areaW, areaH, 10, "#171317", "#6e2c2c", 1.5);
-        ctx.fillStyle = "#ff7b72";
-        ctx.font = "700 16px -apple-system, BlinkMacSystemFont, sans-serif";
-        ctx.fillText("Board Scan Error", areaX + 28, areaY + 46);
-        ctx.fillStyle = "#e6edf3";
-        ctx.font = "400 13px ui-monospace, monospace";
-        ctx.fillText(truncateText(state.errorMsg, areaW - 56), areaX + 28, areaY + 74);
-        return;
-      }
-
       if (!state.boards.length) {
-        fillStrokeRoundRect(areaX, areaY, areaW, areaH, 10, "#121822", "#263246", 1.5);
-        ctx.fillStyle = "#e6edf3";
-        ctx.font = "700 18px -apple-system, BlinkMacSystemFont, sans-serif";
+        fillStrokeRoundRect(areaX, areaY, areaW, areaH, 9, "#111720", "#253145", 1.5);
+        ctx.fillStyle = state.errorMsg ? "#ff7b72" : "#8b949e";
+        ctx.font = "500 15px -apple-system, BlinkMacSystemFont, sans-serif";
         const msg = state.scanning
-          ? "Scanning USB SerialUPDI ports for jerboa-1616-four boards..."
-          : "No jerboa-1616-four boards detected on USB";
-        ctx.fillText(msg, areaX + 32, areaY + 52);
-
-        if (!state.scanning) {
-          ctx.fillStyle = "#8b949e";
-          ctx.font = "400 14px -apple-system, BlinkMacSystemFont, sans-serif";
-          ctx.fillText(
-            "Attach one or more jerboa-1616-four boards (CH340K 1a86:7522) and click Rescan USB Boards.",
-            areaX + 32,
-            areaY + 82
-          );
-        }
+          ? "Scanning USB..."
+          : (state.errorMsg || "No boards detected on USB.");
+        ctx.fillText(truncateText(msg, areaW - 56), areaX + 28, areaY + 42);
         return;
       }
 
       const n = state.boards.length;
       const gap = n >= 4 ? 14 : 24;
-      const headerH = 56;
-      const maxPcbH = areaH - headerH - 8;
-      // Physical jerboa-1616-four PCB is 4.0" wide x 5.0" tall (aspect 0.80)
-      const maxWByHeight = Math.floor(maxPcbH * 0.80);
       const maxWByWidth = Math.floor((areaW - gap * (n - 1)) / n);
-      const boardW = Math.max(180, Math.min(516, maxWByWidth, maxWByHeight));
-      const pcbH = Math.min(maxPcbH, Math.round(boardW * 1.25));
+      const boardW = Math.max(180, Math.min(524, maxWByWidth));
+      const pcbH = n <= 2 ? areaH : Math.min(areaH, Math.round(boardW * 1.32));
       const compact = boardW < 330;
 
       for (let i = 0; i < n; i++) {
-        const board = state.boards[i];
         const bx = areaX + i * (boardW + gap);
-        const by = areaY;
-        drawSingleBoard(board, i, bx, by, boardW, headerH, pcbH, compact, pulse, now);
+        drawSingleBoard(state.boards[i], bx, areaY, boardW, pcbH, compact, pulse, now);
       }
     }
 
-    function drawSingleBoard(board, index, bx, by, bw, headerH, pcbH, compact, pulse, now) {
-      // 1. Board header card (shows Board #, D serial number, port, Walk LEDs button)
-      fillStrokeRoundRect(bx, by, bw, headerH, 9, "#131b26", "#2a384f", 1.5);
-
-      const dSerial = extractDSerial(board) || "UNKNOWN";
-      const btnW = compact ? 68 : 88;
-      const btnRect = { x: bx + bw - btnW - 10, y: by + 13, w: btnW, h: 30 };
-      const textMaxW = bw - btnW - 26;
-
-      ctx.fillStyle = "#7ee787";
-      ctx.font = compact ? "700 12px ui-monospace, monospace" : "700 13px ui-monospace, monospace";
-      const line1 = `BOARD #${index + 1} • ${board.boardId} • ${board.port}`;
-      ctx.fillText(truncateText(line1, textMaxW), bx + 12, by + 22);
-
-      ctx.fillStyle = "#9aa4b2";
-      ctx.font = compact ? "400 10.5px ui-monospace, monospace" : "400 11.5px ui-monospace, monospace";
-      ctx.fillText(truncateText(`D SN: ${dSerial}`, textMaxW), bx + 12, by + 42);
-
-      // Walk LEDs button
-      const idBusy = !!state.identifyingPorts[board.port] || !!state.drainingPorts[board.port];
-      const idHover = state.hovered && state.hovered.kind === "identify" && state.hovered.port === board.port;
+    function drawSingleBoard(board, pcbX, pcbY, bw, pcbH, compact, pulse, now) {
+      const isVisiting = state.visitingPort === board.port;
       fillStrokeRoundRect(
-        btnRect.x,
-        btnRect.y,
-        btnRect.w,
-        btnRect.h,
-        6,
-        idBusy ? "#171e2b" : (idHover ? "#27344b" : "#1d2738"),
-        idHover && !idBusy ? "#4cc9f0" : "#33435c",
-        1.2
+        pcbX,
+        pcbY,
+        bw,
+        pcbH,
+        11,
+        "#101822",
+        isVisiting ? "#ffd166" : "#2b3b54",
+        isVisiting ? 2.5 : 2
       );
-      ctx.fillStyle = idBusy ? "#6e7681" : "#e6edf3";
-      ctx.font = compact ? "600 10.5px -apple-system, sans-serif" : "600 11.5px -apple-system, sans-serif";
-      const btnLabel = state.identifyingPorts[board.port] ? "Walking..." : (compact ? "LEDs" : "Walk LEDs");
-      const blw = ctx.measureText(btnLabel).width;
-      ctx.fillText(btnLabel, btnRect.x + (btnRect.w - blw) / 2, btnRect.y + 19);
-
-      if (!idBusy) {
-        hitRegions.push({
-          kind: "identify",
-          rect: btnRect,
-          port: board.port,
-          boardNum: index + 1
-        });
-      }
-
-      // 2. Simplified 4" x 5" PCB outline with 5 clickable regions:
-      //    [       D       ]
-      //    [   X   |   Y   ]
-      //    [   Z   |   T   ]
-      const pcbX = bx;
-      const pcbY = by + headerH + 8;
-      fillStrokeRoundRect(pcbX, pcbY, bw, pcbH, 12, "#101822", "#2c3c55", 2);
-
-      // Corner mounting holes
-      const holeInset = 10;
-      const holes = [
-        [pcbX + holeInset, pcbY + holeInset],
-        [pcbX + bw - holeInset, pcbY + holeInset],
-        [pcbX + holeInset, pcbY + pcbH - holeInset],
-        [pcbX + bw - holeInset, pcbY + pcbH - holeInset]
-      ];
-      for (const [hx, hy] of holes) {
-        ctx.beginPath();
-        ctx.arc(hx, hy, 3.5, 0, Math.PI * 2);
-        ctx.fillStyle = "#0b0f15";
-        ctx.fill();
-        ctx.strokeStyle = "#485a75";
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
 
       const pad = 14;
       const gutter = 10;
@@ -975,11 +686,11 @@
       for (const targetName of ["D", "X", "Y", "Z", "T"]) {
         const rect = regionRects[targetName];
         const slot = slotMap[targetName] || { target: targetName };
-        drawBoardRegion(board, index, targetName, slot, rect, compact, pulse, now);
+        drawBoardRegion(board, targetName, slot, rect, compact, pulse, now);
       }
     }
 
-    function drawBoardRegion(board, boardIndex, targetName, slot, rect, compact, pulse, now) {
+    function drawBoardRegion(board, targetName, slot, rect, compact, pulse, now) {
       const isDisplay = targetName === "D";
       const isSelected =
         state.selected &&
@@ -1000,8 +711,8 @@
 
       const accent = isDisplay ? "#c77dff" : "#4cc9f0";
 
-      let fill = isDisplay ? "#181d2c" : "#16202e";
-      let stroke = isDisplay ? "#3b3559" : "#2a3950";
+      let fill = isDisplay ? "#171c2b" : "#151f2d";
+      let stroke = isDisplay ? "#393456" : "#29384e";
       let lw = 1.5;
 
       if (flashingJob) {
@@ -1009,7 +720,7 @@
         stroke = "#4cc9f0";
         lw = 2.6;
       } else if (isSelected) {
-        fill = isDisplay ? "rgba(199, 125, 255, 0.17)" : "rgba(76, 201, 240, 0.16)";
+        fill = isDisplay ? "rgba(199, 125, 255, 0.16)" : "rgba(76, 201, 240, 0.15)";
         stroke = accent;
         lw = 3;
       } else if (nextQueued) {
@@ -1017,7 +728,7 @@
         stroke = "#e09f3e";
         lw = 2.2;
       } else if (isHovered) {
-        fill = isDisplay ? "#21273b" : "#1d2a3d";
+        fill = isDisplay ? "#20263a" : "#1c293b";
         stroke = accent;
         lw = 2;
       }
@@ -1026,116 +737,38 @@
         stroke = "#f85149";
       }
 
-      fillStrokeRoundRect(rect.x, rect.y, rect.w, rect.h, 9, fill, stroke, lw);
+      fillStrokeRoundRect(rect.x, rect.y, rect.w, rect.h, 8, fill, stroke, lw);
 
-      // Optional glow halo when selected
-      if (isSelected) {
-        roundRectPath(rect.x - 2, rect.y - 2, rect.w + 4, rect.h + 4, 11);
-        ctx.strokeStyle = isDisplay ? "rgba(199, 125, 255, 0.32)" : "rgba(76, 201, 240, 0.32)";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
-
-      // Top-edge miniature SSD1306 OLED bezel graphic inside region D
-      if (isDisplay && rect.w >= 200) {
-        const oledW = Math.min(116, Math.round(rect.w * 0.28));
-        const oledH = Math.min(46, Math.round(rect.h * 0.34));
-        const oledX = rect.x + rect.w - oledW - 14;
-        const oledY = rect.y + 12;
-        fillStrokeRoundRect(oledX, oledY, oledW, oledH, 4, "#080c12", "#3e4c66", 1);
-
-        // Tiny decorative scope/spectrum hint on the OLED graphic
-        if (slot.detectedFirmwareId && slot.detectedFirmwareId !== "single/idle.hex" && !slot.flashBlank) {
-          ctx.strokeStyle = "rgba(126, 231, 135, 0.75)";
-          ctx.lineWidth = 1.3;
-          ctx.beginPath();
-          for (let px = 6; px < oledW - 6; px += 3) {
-            const t = (px / (oledW - 12)) * Math.PI * 2;
-            const py = oledY + oledH / 2 + Math.sin(t) * (oledH * 0.26);
-            if (px === 6) ctx.moveTo(oledX + px, py);
-            else ctx.lineTo(oledX + px, py);
-          }
-          ctx.stroke();
-        }
-      }
-
-      // Region letter badge (D, X, Y, Z, T)
-      const badgeSize = compact ? 28 : 34;
-      fillStrokeRoundRect(
-        rect.x + 12,
-        rect.y + 12,
-        badgeSize,
-        badgeSize,
-        7,
-        "#0c1118",
-        isSelected ? accent : (isDisplay ? "#6b4994" : "#3a4c68"),
-        1.5
-      );
-      ctx.fillStyle = accent;
+      // Region letter (D, X, Y, Z, T)
+      ctx.fillStyle = isSelected ? accent : (isDisplay ? "#b48ef0" : "#68b5d6");
       ctx.font = compact ? "800 15px ui-monospace, monospace" : "800 18px ui-monospace, monospace";
-      const lwLetter = ctx.measureText(targetName).width;
-      ctx.fillText(
-        targetName,
-        rect.x + 12 + (badgeSize - lwLetter) / 2,
-        rect.y + 12 + (compact ? 19 : 23)
-      );
+      ctx.fillText(targetName, rect.x + 14, rect.y + (compact ? 25 : 30));
 
-      // Voice LED hint or SELECTED pill in top-right
-      if (isSelected && !isDisplay) {
-        ctx.fillStyle = accent;
-        ctx.font = "700 10px ui-monospace, monospace";
-        const selTxt = "SELECTED";
-        const sw = ctx.measureText(selTxt).width;
-        ctx.fillText(selTxt, rect.x + rect.w - sw - 12, rect.y + 24);
-      } else if (!isDisplay) {
-        const entry = slot.detectedFirmwareId ? state.catalogById[slot.detectedFirmwareId] : null;
-        const isIdle = !entry || entry.id === "single/idle.hex" || slot.flashBlank;
-        const ryg = [
-          { c: !isIdle && entry && !entry.singleMode ? "#f85149" : "#2a2024" },
-          { c: !isIdle && entry && !entry.singleMode ? "#e09f3e" : "#2b281e" },
-          { c: !isIdle && entry ? "#3fb950" : "#1d2b22" }
-        ];
-        ryg.forEach((led, li) => {
-          ctx.beginPath();
-          ctx.arc(rect.x + rect.w - 38 + li * 11, rect.y + 20, 3.6, 0, Math.PI * 2);
-          ctx.fillStyle = led.c;
-          ctx.fill();
-        });
-      } else if (isSelected && isDisplay) {
-        ctx.fillStyle = accent;
-        ctx.font = "700 10.5px ui-monospace, monospace";
-        ctx.fillText("SELECTED", rect.x + 14 + badgeSize + 10, rect.y + 33);
-      }
-
-      // Current firmware name in the region
+      // Current firmware name in region
       const fwShort = shortNameForSlot(slot);
-      const fwId = slot.flashBlank
-        ? "unprogrammed"
-        : (slot.detectedFirmwareId || (slot.error ? "check UPDI connection" : "unknown image"));
-
       const textX = rect.x + 14;
       const textMaxW = rect.w - 28;
-      const nameY = isDisplay
-        ? rect.y + Math.round(rect.h * 0.57)
-        : rect.y + Math.round(rect.h * 0.54);
+      const nameY = rect.y + Math.round(rect.h * 0.56);
 
       ctx.fillStyle = slot.flashBlank ? "#8b949e" : (slot.error ? "#ff7b72" : "#f0f6fc");
       ctx.font = compact
-        ? "700 14px -apple-system, BlinkMacSystemFont, sans-serif"
-        : "700 17px -apple-system, BlinkMacSystemFont, sans-serif";
+        ? "700 14.5px -apple-system, BlinkMacSystemFont, sans-serif"
+        : "700 18px -apple-system, BlinkMacSystemFont, sans-serif";
       ctx.fillText(truncateText(fwShort, textMaxW), textX, nameY);
 
-      ctx.fillStyle = "#8b949e";
-      ctx.font = compact
-        ? "400 10.5px ui-monospace, monospace"
-        : "400 12px ui-monospace, monospace";
-      ctx.fillText(truncateText(fwId, textMaxW), textX, nameY + (compact ? 17 : 20));
+      if (!slot.flashBlank && slot.detectedFirmwareId) {
+        ctx.fillStyle = "#7d8897";
+        ctx.font = compact
+          ? "400 10.5px ui-monospace, monospace"
+          : "400 12px ui-monospace, monospace";
+        ctx.fillText(truncateText(slot.detectedFirmwareId, textMaxW), textX, nameY + (compact ? 17 : 21));
+      }
 
-      // Live queue / flashing / recent verification pill at bottom of region
-      const pillH = compact ? 22 : 25;
+      // Queue / flashing / verified indicator at bottom of region
+      const pillH = compact ? 22 : 24;
       const pillRect = {
         x: rect.x + 10,
-        y: rect.y + rect.h - pillH - 9,
+        y: rect.y + rect.h - pillH - 10,
         w: rect.w - 20,
         h: pillH
       };
@@ -1146,18 +779,17 @@
           pillRect.y,
           pillRect.w,
           pillRect.h,
-          6,
+          5,
           `rgba(76, 201, 240, ${0.20 + 0.14 * pulse})`,
           "#4cc9f0",
-          1.3
+          1.2
         );
         ctx.fillStyle = "#e6fcff";
         ctx.font = "700 11px ui-monospace, monospace";
-        const extra = queuedList.length ? ` (+${queuedList.length})` : "";
         ctx.fillText(
-          truncateText(`FLASHING -> ${flashingJob.shortTitle}${extra}`, pillRect.w - 14),
+          truncateText(`Flashing ${flashingJob.shortTitle}...`, pillRect.w - 14),
           pillRect.x + 8,
-          pillRect.y + 16
+          pillRect.y + 15.5
         );
       } else if (nextQueued) {
         fillStrokeRoundRect(
@@ -1165,18 +797,17 @@
           pillRect.y,
           pillRect.w,
           pillRect.h,
-          6,
+          5,
           "rgba(224, 159, 62, 0.22)",
           "#e09f3e",
-          1.3
+          1.2
         );
         ctx.fillStyle = "#ffd166";
         ctx.font = "700 11px ui-monospace, monospace";
-        const rankTxt = `#${nextQueued.queueRank}`;
         ctx.fillText(
-          truncateText(`QUEUED ${rankTxt} -> ${nextQueued.job.shortTitle}`, pillRect.w - 14),
+          truncateText(`Queued #${nextQueued.queueRank} -> ${nextQueued.job.shortTitle}`, pillRect.w - 14),
           pillRect.x + 8,
-          pillRect.y + 16
+          pillRect.y + 15.5
         );
       } else if (activeRecent) {
         const ok = activeRecent.kind === "ok";
@@ -1185,17 +816,17 @@
           pillRect.y,
           pillRect.w,
           pillRect.h,
-          6,
-          ok ? "rgba(46, 160, 67, 0.22)" : "rgba(248, 81, 73, 0.22)",
+          5,
+          ok ? "rgba(46, 160, 67, 0.20)" : "rgba(248, 81, 73, 0.20)",
           ok ? "#3fb950" : "#f85149",
-          1.2
+          1.1
         );
         ctx.fillStyle = ok ? "#aff5b4" : "#ffa198";
         ctx.font = "700 11px ui-monospace, monospace";
         ctx.fillText(
           truncateText(activeRecent.text, pillRect.w - 14),
           pillRect.x + 8,
-          pillRect.y + 16
+          pillRect.y + 15.5
         );
       }
 
@@ -1203,7 +834,6 @@
         kind: "section",
         rect,
         port: board.port,
-        boardIndex,
         target: targetName
       });
     }
@@ -1230,14 +860,14 @@
       if (state.hovered && state.hovered.kind === "candidate") {
         const e = state.hovered.entry;
         const pins = formatPinBrief(e);
-        text = `[Click to queue ${state.hovered.target}] ${e.id} (${e.flashBytes} B) — ${e.summary}${pins ? "  •  " + pins : ""}`;
+        text = `${e.shortTitle || e.id} (${e.id}) — ${e.summary}${pins ? "  •  " + pins : ""}`;
         color = "#e6edf3";
       } else if (state.hovered && state.hovered.kind === "section") {
-        const b = state.boards[state.hovered.boardIndex];
+        const b = state.boards.find(bd => bd.port === state.hovered.port);
         const slot = b && (b.targets || []).find(t => t.target === state.hovered.target);
         const entry = slot && slot.detectedFirmwareId ? state.catalogById[slot.detectedFirmwareId] : null;
         if (entry) {
-          text = `Board #${state.hovered.boardIndex + 1} [${state.hovered.target}] on chip: ${entry.id} — ${entry.summary}`;
+          text = `[${state.hovered.target}] ${entry.shortTitle || entry.id} (${entry.id}) — ${entry.summary}`;
           color = "#c9d1d9";
         }
       }
@@ -1276,7 +906,7 @@
       if (!a || !b || a.kind !== b.kind) return false;
       if (a.kind === "candidate") return a.entry.id === b.entry.id && a.port === b.port && a.target === b.target;
       if (a.kind === "section") return a.port === b.port && a.target === b.target;
-      if (a.kind === "identify") return a.port === b.port;
+      if (a.kind === "scan" || a.kind === "visit_leds") return true;
       return false;
     }
 
@@ -1301,14 +931,15 @@
       const hit = findHit(pointerToCanvas(evt));
       if (!hit) return;
 
-      if (hit.kind === "section") {
+      if (hit.kind === "scan") {
+        scanBoards();
+      } else if (hit.kind === "visit_leds") {
+        visitAllBoardLeds();
+      } else if (hit.kind === "section") {
         state.selected = { port: hit.port, target: hit.target };
-        state.lastActivity = `Selected Board #${hit.boardIndex + 1} [${hit.target}] — click a firmware candidate in the left bar to queue flashing.`;
         requestRender();
       } else if (hit.kind === "candidate") {
-        enqueueFlash(hit.board, hit.boardIndex, hit.target, hit.entry);
-      } else if (hit.kind === "identify") {
-        identifyBoard(hit.port, hit.boardNum);
+        enqueueFlash(hit.board, hit.target, hit.entry);
       }
     });
 
@@ -1322,19 +953,16 @@
       if (state.scanning) return;
       state.scanning = true;
       state.errorMsg = "";
-      updateTopHeaderControls();
+      state.lastActivity = "Scanning USB...";
       requestRender();
 
       try {
         const res = await fetch("/api/boards");
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Board scan failed");
+        if (!res.ok) throw new Error(data.error || "USB scan failed");
 
         state.boards = sortBoardsByDSerial(data.boards || []);
-        state.skippedPorts = data.skippedPorts || [];
 
-        // Keep existing selection if that board is still connected; otherwise leave unselected
-        // until the user clicks D, X, Y, Z, or T.
         if (state.selected && !state.boards.some(b => b.port === state.selected.port)) {
           state.selected = null;
         }
@@ -1351,15 +979,14 @@
           }
         }
 
-        if (state.boards.length > 0 && !state.selected) {
-          state.lastActivity = `Found ${state.boards.length} board(s). Click D, X, Y, Z, or T on any board to view candidates on the left.`;
-        }
+        state.lastActivity = state.boards.length > 0
+          ? "Click D, X, Y, Z, or T to select a module."
+          : "No boards detected on USB.";
       } catch (err) {
         state.errorMsg = err.message;
         state.lastActivity = "Scan error: " + err.message;
       } finally {
         state.scanning = false;
-        updateTopHeaderControls();
         requestRender();
       }
     }
@@ -1379,7 +1006,6 @@
       } catch (err) {
         state.errorMsg = err.message;
         state.lastActivity = "Initialization failed: " + err.message;
-        updateTopHeaderControls();
         requestRender();
       }
     }

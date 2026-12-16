@@ -13,6 +13,7 @@ ROOT_HEX := \
 	dual.hex \
 	quad.hex \
 	quint.hex \
+	display.hex \
 	mod2.hex \
 	mod3.hex \
 	robots_t.hex \
@@ -47,7 +48,7 @@ SINGLE_HEX := \
 
 ALL_HEX := $(ROOT_HEX) $(SINGLE_HEX)
 
-.PHONY: all hex single build test cross clean scan leds ports serve vfo1 smiley scope fft dual quad quint mod2 mod3 robots_t tritone_player
+.PHONY: all hex single build test cross clean scan leds ports serve vfo1 smiley scope fft dual quad quint display mod2 mod3 robots_t tritone_player
 
 all: hex build
 
@@ -69,6 +70,7 @@ fft: fft.hex
 dual: dual.hex
 quad: quad.hex
 quint: quint.hex
+display: display.hex
 mod2: mod2.hex
 mod3: mod3.hex
 robots_t: robots_t.hex
@@ -125,6 +127,12 @@ mod-disp-quint/quint.o: mod-disp-quint/quint.c firmware/jerboa1616.h mod-disp-ff
 
 quint.hex: mod-disp-quint/quint.o $(AVRLINK)
 	$(AVRLINK) -in mod-disp-quint/quint.o -out quint.hex -bin mod-disp-quint/quint.bin
+
+mod-disp-display/display.o: mod-disp-display/display.c firmware/jerboa1616.h mod-disp-fft/generated_fft_tables.h
+	$(AVR_CC) $(AVR_CFLAGS) -c mod-disp-display/display.c -o $@
+
+display.hex: mod-disp-display/display.o $(AVRLINK)
+	$(AVRLINK) -in mod-disp-display/display.o -out display.hex -bin mod-disp-display/display.bin
 
 mod-mod2/generated_jesu_table.h: cmd/make-jesu-table/main.go
 	$(GOENV) go run ./cmd/make-jesu-table > $@
@@ -274,4 +282,4 @@ serve: build
 	./jerboa --listen=':8080'
 
 clean:
-	rm -rf jerboa dist .build $(ROOT_HEX) $(SINGLE_HEX) mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-disp-fft/*.o mod-disp-fft/*.bin mod-disp-dual/*.o mod-disp-dual/*.bin mod-disp-quad/*.o mod-disp-quad/*.bin mod-disp-quint/*.o mod-disp-quint/*.bin mod-mod2/*.o mod-mod2/*.bin mod-mod3/*.o mod-mod3/*.bin mod-robots-t/*.o mod-robots-t/*.bin mod-tritone-player/*.o mod-tritone-player/*.bin mod-idle/*.o mod-idle/*.bin
+	rm -rf jerboa dist .build $(ROOT_HEX) $(SINGLE_HEX) mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-disp-fft/*.o mod-disp-fft/*.bin mod-disp-dual/*.o mod-disp-dual/*.bin mod-disp-quad/*.o mod-disp-quad/*.bin mod-disp-quint/*.o mod-disp-quint/*.bin mod-disp-display/*.o mod-disp-display/*.bin mod-mod2/*.o mod-mod2/*.bin mod-mod3/*.o mod-mod3/*.bin mod-robots-t/*.o mod-robots-t/*.bin mod-tritone-player/*.o mod-tritone-player/*.bin mod-idle/*.o mod-idle/*.bin

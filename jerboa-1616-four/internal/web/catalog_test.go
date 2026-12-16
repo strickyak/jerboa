@@ -22,8 +22,8 @@ func TestCatalogLoadsAndUniqueFingerprints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadCatalog(\"\") failed: %v", err)
 	}
-	if len(cat.Entries) != 36 {
-		t.Fatalf("expected 36 catalog entries (25 single + 11 root), got %d", len(cat.Entries))
+	if len(cat.Entries) != 37 {
+		t.Fatalf("expected 37 catalog entries (25 single + 12 root), got %d", len(cat.Entries))
 	}
 
 	// Verify every catalog entry has a concise ShortTitle sized for the 1500x800 Canvas UI.
@@ -262,7 +262,8 @@ func TestWebServerAPIEndToEnd(t *testing.T) {
 		htmlBytes, _ := io.ReadAll(res.Body)
 		res.Body.Close()
 		if res.StatusCode != http.StatusOK ||
-			!bytes.Contains(htmlBytes, []byte("CANVAS MODE")) ||
+			!bytes.Contains(htmlBytes, []byte("Scan USB")) ||
+			!bytes.Contains(htmlBytes, []byte("Visit LEDs")) ||
 			!bytes.Contains(htmlBytes, []byte(`width="1500"`)) ||
 			!bytes.Contains(htmlBytes, []byte(`height="800"`)) {
 			t.Fatalf("unexpected GET %s response: status=%d len=%d", route, res.StatusCode, len(htmlBytes))
