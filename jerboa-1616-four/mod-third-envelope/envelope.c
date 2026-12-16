@@ -1,0 +1,269 @@
+// envelope.c - Third-Generation Slew, Sample-Hold & ADSR Envelope Module
+// (`third/envelope.hex`) for jerboa-1616-four (ATtiny1616-MNR @ 20 MHz, 32 kHz).
+//
+// Octal modes (R=4, Y=2, G=1; steady continuous 10% PWM on R/Y/G LEDs;
+// instant UPDI mode switch via g_updi_mailbox.req_mode @ 0x3800):
+//   1 (001, g) : SLEW - Slew limiter / portamento glide (default)
+//   2 (010, y) : HOLD - Sample & Hold / Track & Hold
+//   4 (100, r) : ADSR - Gate-triggered Attack-Decay-Sustain-Release envelope
+//
+// Inputs (8-bit ADC0 against internal VREF = +4.34 V):
+//   K (PA5 / AIN5): Glide speed (SLEW), sample threshold bias (HOLD), ADR duration (ADSR)
+//   A (PA7 / AIN7): Target CV (SLEW) or signal/CV to sample (HOLD)
+//   B (PA4 / AIN4): Glide rate CV (SLEW), sample gate/trigger (HOLD), envelope gate > +2.17 V (ADSR)
+//
+// Outputs:
+//   F (PA6 / DAC0.OUT): Slewed CV, held CV, or unipolar ADSR envelope CV (0 .. +4.34 V)
+//   L (PB4 + White LED): Slewing indicator (SLEW), holding indicator (HOLD), active gate (ADSR)
+
+#include "../firmware/jerboa_third.h"
+
+#define TCB0_PERIOD_32KHZ (625U - 1U)
+
+enum {
+  ENV_MODE_SLEW = 1U, // 001: g
+  ENV_MODE_HOLD = 2U, // 010: y
+  ENV_MODE_ADSR = 4U, // 100: r
+};
+
+#define ENV_VALID_MASK \
+  ((uint8_t)((1U << ENV_MODE_SLEW) | (1U << ENV_MODE_HOLD) | (1U << ENV_MODE_ADSR)))
+
+static const uint8_t ENV_MODE_ORDER[3] = {
+    ENV_MODE_SLEW,
+    ENV_MODE_HOLD,
+    ENV_MODE_ADSR,
+};
+
+// Maximum 8.8 fixed-point slew change per 32 kHz tick (full-scale = 65280):
+//   idx 0 = 3 (~680 ms glide) -> idx 7 = 96 (~21 ms) -> idx 15 = 8192 (0.25 ms).
+static const uint16_t SLEW_MAX_DELTA16[16] = {
+    3U,   5U,   9U,    16U,   28U,   52U,   96U,   176U,
+    320U, 576U, 1024U, 1792U, 2816U, 4352U, 6144U, 8192U,
+};
+
+// Attack increment per 32 kHz tick (0..65535 full-scale):
+//   idx 0 (~10 ms), idx 6 (~50 ms), idx 15 (~410 ms).
+static const uint16_t ENV_ATTACK_STEP[16] = {
+    205U, 150U, 112U, 84U, 64U, 50U, 41U, 32U,
+    25U,  19U,  15U,  12U, 9U,  7U,  6U,  5U,
+};
+
+static inline uint8_t adc_read8(void) {
+  uint8_t lo = ADC0_RESL;
+  (void)ADC0_RESH;
+  return lo;
+}
+
+static uint8_t adc_blocking_read8(uint8_t muxpos) {
+  ADC0_MUXPOS = muxpos;
+  ADC0_INTFLAGS = ADC_RESRDY_bm;
+  ADC0_COMMAND = ADC_STCONV_bm;
+  while ((ADC0_INTFLAGS & ADC_RESRDY_bm) == 0U) {
+  }
+  return adc_read8();
+}
+
+int main(void) {
+  jerboa_init_clock_20mhz();
+
+  VPORTC_OUT = PINS_RGB_gm;
+  VPORTC_DIR = PINS_RGB_gm;
+  PORTC_PIN0CTRL = PORT_PULLUPEN_bm;
+
+  VPORTB_OUT &= (uint8_t)~PIN_L_bm;
+  VPORTB_DIR |= PIN_L_bm;
+
+  PORTA_PIN4CTRL = PORT_ISC_INPUT_DISABLE_gc;
+  PORTA_PIN5CTRL = PORT_ISC_INPUT_DISABLE_gc;
+  PORTA_PIN6CTRL = PORT_ISC_INPUT_DISABLE_gc;
+  PORTA_PIN7CTRL = PORT_ISC_INPUT_DISABLE_gc;
+
+  VREF_CTRLA = VREF_ADC0REFSEL_4V34_gc | VREF_DAC0REFSEL_4V34_gc;
+  VREF_CTRLB = VREF_ADC0REFEN_bm | VREF_DAC0REFEN_bm;
+  jerboa_delay_cycles_approx(400U);
+
+  DAC0_DATA = 0U;
+  DAC0_CTRLA = DAC_OUTEN_bm | DAC_ENABLE_bm;
+
+  ADC0_CTRLB = 0x00;
+  ADC0_CTRLC = ADC_SAMPCAP_bm | ADC_REFSEL_INTREF_gc | ADC_PRESC_DIV16_gc;
+  ADC0_SAMPCTRL = 2U;
+  ADC0_CTRLA = ADC_ENABLE_bm | ADC_RESSEL_8BIT_gc;
+
+  (void)adc_blocking_read8(JERBOA_AIN_K);
+  uint8_t in_k = adc_blocking_read8(JERBOA_AIN_K);
+  uint8_t in_a = adc_blocking_read8(JERBOA_AIN_A);
+  uint8_t in_b = adc_blocking_read8(JERBOA_AIN_B);
+
+  uint8_t adc_slot = 0U;
+  ADC0_MUXPOS = JERBOA_AIN_K;
+  ADC0_COMMAND = ADC_STCONV_bm;
+
+  uint8_t mode = third_init_mode(THIRD_MOD_ENVELOPE, ENV_MODE_SLEW, ENV_VALID_MASK);
+  uint8_t rgb_on_mask = third_octal_rgb_on_mask(mode);
+  uint8_t rgb_pwm_phase = 0U;
+  bool btn_stable = jerboa_push_pressed();
+  uint16_t debounce_cnt = 0U;
+
+  uint16_t slew16 = (uint16_t)in_a << 8;
+  uint8_t hold_val = in_a;
+  uint8_t env_phase = 0U;
+  uint16_t env16 = 0U;
+  bool env_prev_gate = false;
+
+  TCB0_CTRLA = 0x00;
+  TCB0_CTRLB = TCB_CNTMODE_INT_gc;
+  TCB0_CCMPL = (uint8_t)(TCB0_PERIOD_32KHZ & 0xFFU);
+  TCB0_CCMPH = (uint8_t)(TCB0_PERIOD_32KHZ >> 8);
+  TCB0_CNTL = 0;
+  TCB0_CNTH = 0;
+  TCB0_INTFLAGS = TCB_CAPT_bm;
+  TCB0_CTRLA = TCB_CLKSEL_CLKDIV1_gc | TCB_ENABLE_bm;
+
+  uint8_t next_dac = 0U;
+  bool next_l = false;
+
+  for (;;) {
+    while ((TCB0_INTFLAGS & TCB_CAPT_bm) == 0U) {
+    }
+
+    jerboa_set_dac_f(next_dac);
+    jerboa_set_out_l(next_l);
+    TCB0_INTFLAGS = TCB_CAPT_bm;
+
+    bool changed = third_poll_updi_mode(&mode, &rgb_on_mask, ENV_VALID_MASK);
+    third_tick_rgb_pwm10(&rgb_pwm_phase, rgb_on_mask);
+
+    if ((ADC0_INTFLAGS & ADC_RESRDY_bm) != 0U) {
+      uint8_t s = adc_read8();
+      if (adc_slot == 0U) {
+        in_k = s;
+        adc_slot = 1U;
+        ADC0_MUXPOS = JERBOA_AIN_A;
+      } else if (adc_slot == 1U) {
+        in_a = s;
+        adc_slot = 2U;
+        ADC0_MUXPOS = JERBOA_AIN_B;
+      } else {
+        in_b = s;
+        adc_slot = 0U;
+        ADC0_MUXPOS = JERBOA_AIN_K;
+      }
+      ADC0_COMMAND = ADC_STCONV_bm;
+    }
+
+    if (third_poll_push_mode(
+            &mode, &rgb_on_mask, &btn_stable, &debounce_cnt, ENV_MODE_ORDER, 3U)) {
+      changed = true;
+    }
+
+    if (changed) {
+      if (mode == ENV_MODE_SLEW) {
+        slew16 = (uint16_t)in_a << 8;
+      } else if (mode == ENV_MODE_HOLD) {
+        hold_val = in_a;
+      } else {
+        env_phase = 0U;
+        env16 = 0U;
+        env_prev_gate = false;
+      }
+    }
+
+    switch (mode) {
+    case ENV_MODE_SLEW: {
+      uint16_t k_sum = (uint16_t)in_k + (uint16_t)in_b;
+      if (k_sum > 255U) {
+        k_sum = 255U;
+      }
+      uint16_t max_d16 = SLEW_MAX_DELTA16[k_sum >> 4];
+      uint16_t target16 = (uint16_t)in_a << 8;
+      bool slewing = false;
+
+      if (target16 < slew16) {
+        uint16_t diff = slew16 - target16;
+        if (diff > max_d16) {
+          slew16 -= max_d16;
+          slewing = true;
+        } else {
+          slew16 = target16;
+        }
+      } else if (target16 > slew16) {
+        uint16_t diff = target16 - slew16;
+        if (diff > max_d16) {
+          slew16 += max_d16;
+          slewing = true;
+        } else {
+          slew16 = target16;
+        }
+      }
+
+      next_dac = (uint8_t)(slew16 >> 8);
+      next_l = slewing;
+      break;
+    }
+
+    case ENV_MODE_HOLD: {
+      bool sample_now = ((uint16_t)in_b + (uint16_t)in_k) >= 0xE0U;
+      if (sample_now) {
+        hold_val = in_a;
+        next_l = false;
+      } else {
+        next_l = true;
+      }
+      next_dac = hold_val;
+      break;
+    }
+
+    default: { // ENV_MODE_ADSR (r)
+      const uint16_t sustain16 = 64U << 8;
+      bool gate = (in_b > 128U);
+      uint16_t atk_step = ENV_ATTACK_STEP[in_k >> 4];
+      uint16_t dec_step = (uint16_t)(((atk_step << 1) + atk_step) >> 3);
+      if (dec_step == 0U) {
+        dec_step = 1U;
+      }
+      uint16_t rel_step = atk_step >> 3;
+      if (rel_step == 0U) {
+        rel_step = 1U;
+      }
+
+      if (gate && !env_prev_gate) {
+        env_phase = 1U;
+      } else if (!gate) {
+        env_phase = 0U;
+      }
+      env_prev_gate = gate;
+
+      if (env_phase == 1U) {
+        if ((uint16_t)(0xFFFFU - env16) <= atk_step) {
+          env16 = 0xFFFFU;
+          env_phase = 2U;
+        } else {
+          env16 += atk_step;
+        }
+      } else if (env_phase == 2U) {
+        if (env16 > sustain16) {
+          if ((uint16_t)(env16 - sustain16) <= dec_step) {
+            env16 = sustain16;
+          } else {
+            env16 -= dec_step;
+          }
+        } else {
+          env16 = sustain16;
+        }
+      } else {
+        if (env16 <= rel_step) {
+          env16 = 0U;
+        } else {
+          env16 -= rel_step;
+        }
+      }
+
+      next_dac = (uint8_t)(env16 >> 8);
+      next_l = gate;
+      break;
+    }
+    }
+  }
+}

@@ -22,8 +22,8 @@ func TestCatalogLoadsAndUniqueFingerprints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadCatalog(\"\") failed: %v", err)
 	}
-	if len(cat.Entries) != 38 {
-		t.Fatalf("expected 38 catalog entries (25 single + 12 root + 1 third), got %d", len(cat.Entries))
+	if len(cat.Entries) != 43 {
+		t.Fatalf("expected 43 catalog entries (25 single + 12 root + 6 third), got %d", len(cat.Entries))
 	}
 
 	// Verify every catalog entry has a concise ShortTitle sized for the 1500x800 Canvas UI,
@@ -461,5 +461,79 @@ func TestWebServerAPIEndToEnd(t *testing.T) {
 	if gotX.DetectedFirmwareID != "third/vco.hex" || gotX.DetectedMode != 1 ||
 		gotX.DetectedModeLabel != "TRI" || gotX.DetectedLEDSpec != "g" {
 		t.Fatalf("Board 0 (mockUSB1) [X] after mode switch = %+v, want third/vco.hex mode 1 TRI [g]", gotX)
+	}
+
+	// 7. Third-Generation FILTER: flash + seed mode 2 (y = VCF), then fast-switch to mode 5 (rg = VCA_2Q).
+	filterFlashBody := `{"port":"/dev/mockUSB1","assignments":[{"target":"Y","firmwareId":"third/filter.hex","mode":2}]}`
+	res, err = http.Post(ts.URL+"/api/program", "application/json", strings.NewReader(filterFlashBody))
+	if err != nil {
+		t.Fatalf("POST /api/program (third/filter.hex mode 2): %v", err)
+	}
+	var filterFlashResp ProgramResponse
+	_ = json.NewDecoder(res.Body).Decode(&filterFlashResp)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || filterFlashResp.Results[0].ModeOnly ||
+		filterFlashResp.Results[0].Mode != 2 || filterFlashResp.Results[0].ModeLabel != "VCF" || filterFlashResp.Results[0].LEDSpec != "y" {
+		t.Fatalf("unexpected initial FILTER flash result: %+v", filterFlashResp)
+	}
+
+	filterSwitchBody := `{"port":"/dev/mockUSB1","assignments":[{"target":"Y","firmwareId":"third/filter.hex","mode":5}]}`
+	res, err = http.Post(ts.URL+"/api/program", "application/json", strings.NewReader(filterSwitchBody))
+	if err != nil {
+		t.Fatalf("POST /api/program (third/filter.hex fast switch mode 5): %v", err)
+	}
+	var filterSwitchResp ProgramResponse
+	_ = json.NewDecoder(res.Body).Decode(&filterSwitchResp)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || !filterSwitchResp.Results[0].ModeOnly || filterSwitchResp.Results[0].Bytes != 0 ||
+		filterSwitchResp.Results[0].Mode != 5 || filterSwitchResp.Results[0].ModeLabel != "VCA_2Q" || filterSwitchResp.Results[0].LEDSpec != "rg" {
+		t.Fatalf("expected ModeOnly=true fast UPDI switch to VCA_2Q [rg], got %+v", filterSwitchResp)
+	}
+
+	// 8. Third-Generation ENVELOPE, QUANTIZER, and ARPEGGIO: flash + seed + zero-flash fast mode switch.
+	thirdChecks := []struct {
+		target      string
+		fwID        string
+		initMode    uint8
+		initLabel   string
+		initLED     string
+		switchMode  uint8
+		switchLabel string
+		switchLED   string
+	}{
+		{"Z", "third/envelope.hex", 1, "SLEW", "g", 4, "ADSR", "r"},
+		{"T", "third/quantizer.hex", 2, "MIN", "y", 7, "12356MIN", "ryg"},
+		{"Z", "third/arpeggio.hex", 1, "MAJ_ARP", "g", 5, "EXT_MAJ", "rg"},
+		{"T", "third/tune.hex", 2, "ODE", "y", 4, "MOZART", "r"},
+	}
+	for _, tc := range thirdChecks {
+		flashReq := fmt.Sprintf(`{"port":"/dev/mockUSB1","assignments":[{"target":%q,"firmwareId":%q,"mode":%d}]}`,
+			tc.target, tc.fwID, tc.initMode)
+		res, err = http.Post(ts.URL+"/api/program", "application/json", strings.NewReader(flashReq))
+		if err != nil {
+			t.Fatalf("POST /api/program (%s mode %d): %v", tc.fwID, tc.initMode, err)
+		}
+		var fResp ProgramResponse
+		_ = json.NewDecoder(res.Body).Decode(&fResp)
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK || fResp.Results[0].ModeOnly || fResp.Results[0].Bytes == 0 ||
+			fResp.Results[0].Mode != tc.initMode || fResp.Results[0].ModeLabel != tc.initLabel || fResp.Results[0].LEDSpec != tc.initLED {
+			t.Fatalf("unexpected initial %s flash result: %+v", tc.fwID, fResp)
+		}
+
+		switchReq := fmt.Sprintf(`{"port":"/dev/mockUSB1","assignments":[{"target":%q,"firmwareId":%q,"mode":%d}]}`,
+			tc.target, tc.fwID, tc.switchMode)
+		res, err = http.Post(ts.URL+"/api/program", "application/json", strings.NewReader(switchReq))
+		if err != nil {
+			t.Fatalf("POST /api/program (%s fast switch mode %d): %v", tc.fwID, tc.switchMode, err)
+		}
+		var sResp ProgramResponse
+		_ = json.NewDecoder(res.Body).Decode(&sResp)
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK || !sResp.Results[0].ModeOnly || sResp.Results[0].Bytes != 0 ||
+			sResp.Results[0].Mode != tc.switchMode || sResp.Results[0].ModeLabel != tc.switchLabel || sResp.Results[0].LEDSpec != tc.switchLED {
+			t.Fatalf("expected ModeOnly=true fast UPDI switch on %s to %s [%s], got %+v",
+				tc.fwID, tc.switchLabel, tc.switchLED, sResp)
+		}
 	}
 }

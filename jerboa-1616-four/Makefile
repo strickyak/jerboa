@@ -47,7 +47,12 @@ SINGLE_HEX := \
 	single/robots_t.hex
 
 THIRD_HEX := \
-	third/vco.hex
+	third/vco.hex \
+	third/filter.hex \
+	third/envelope.hex \
+	third/quantizer.hex \
+	third/arpeggio.hex \
+	third/tune.hex
 
 ALL_HEX := $(ROOT_HEX) $(SINGLE_HEX) $(THIRD_HEX)
 
@@ -269,6 +274,25 @@ endef
 
 third/vco.hex: mod-third-vco/vco.c firmware/jerboa1616.h firmware/jerboa_third.h mod-vfo1/generated_vfo1_tables.h $(AVRLINK)
 	$(call build_third_hex,mod-third-vco/vco.c,)
+
+third/filter.hex: mod-third-filter/filter.c firmware/jerboa1616.h firmware/jerboa_third.h $(AVRLINK)
+	$(call build_third_hex,mod-third-filter/filter.c,)
+
+third/envelope.hex: mod-third-envelope/envelope.c firmware/jerboa1616.h firmware/jerboa_third.h $(AVRLINK)
+	$(call build_third_hex,mod-third-envelope/envelope.c,)
+
+third/quantizer.hex: mod-third-quantizer/quantizer.c firmware/jerboa1616.h firmware/jerboa_third.h mod-mod3/generated_mod3_tables.h $(AVRLINK)
+	$(call build_third_hex,mod-third-quantizer/quantizer.c,)
+
+third/arpeggio.hex: mod-third-arpeggio/arpeggio.c firmware/jerboa1616.h firmware/jerboa_third.h mod-mod3/generated_mod3_tables.h $(AVRLINK)
+	$(call build_third_hex,mod-third-arpeggio/arpeggio.c,)
+
+mod-third-tune/generated_tune_tables.h: cmd/make-tune-tables/main.go
+	@mkdir -p mod-third-tune
+	$(GOENV) go run ./cmd/make-tune-tables > $@
+
+third/tune.hex: mod-third-tune/tune.c firmware/jerboa1616.h firmware/jerboa_third.h mod-third-tune/generated_tune_tables.h $(AVRLINK)
+	$(call build_third_hex,mod-third-tune/tune.c,)
 
 # ---------------------------------------------------------------------------
 # Tests, Cross-Compilation & Hardware Helpers
