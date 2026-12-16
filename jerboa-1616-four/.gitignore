@@ -1,5 +1,7 @@
 /jerboa
 /jerboa.exe
+/pubweb
+/pubweb.exe
 /dist/
 /.build/
 *.o

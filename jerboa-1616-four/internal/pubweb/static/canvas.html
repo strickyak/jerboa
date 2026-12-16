@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jerboa-1616-Four — Web Serial Programmer</title>
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: #0b0e14;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px;
+    }
+
+    #jerboa-canvas {
+      width: 1500px;
+      max-width: 100%;
+      height: auto;
+      aspect-ratio: 1500 / 800;
+      background: #0e131b;
+      border: 1.5px solid #263246;
+      border-radius: 10px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      display: block;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="jerboa-canvas" width="1500" height="800"></canvas>
+  <script src="updi_webserial.js"></script>
+  <script src="canvas_app.js"></script>
+</body>
+</html>

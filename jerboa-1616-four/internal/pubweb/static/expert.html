@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jerboa-1616-Four — Expert Web Serial Mode</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --bg-card: #151b23;
+      --bg-slot: #1b222c;
+      --bg-input: #0f141b;
+      --border: #2c3645;
+      --text: #e6edf3;
+      --text-dim: #8b949e;
+      --accent: #4cc9f0;
+      --green: #2ea043;
+      --green-bright: #56d364;
+      --amber: #e09f3e;
+      --red: #f85149;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.45;
+    }
+    header.topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 22px;
+      background: #11161e;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark { font-family: var(--mono); font-weight: 800; color: var(--accent); letter-spacing: 0.04em; }
+    .mode-pill {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(76, 201, 240, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(76, 201, 240, 0.35);
+    }
+    .top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    button, select, a.btn-link {
+      font-family: var(--sans);
+      font-size: 0.86rem;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: #212835;
+      color: var(--text);
+      padding: 7px 13px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    button:hover:not(:disabled), a.btn-link:hover { background: #2b3445; border-color: #44526b; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: #1a4b63; border-color: #2f7da1; color: #e8f8ff; font-weight: 600; }
+    .btn-amber { background: #4a3515; border-color: #a87628; color: #ffdf9e; font-weight: 600; }
+    main { max-width: 1400px; margin: 0 auto; padding: 20px 22px 48px; display: flex; flex-direction: column; gap: 20px; }
+    .banner { padding: 14px 18px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-dim); }
+    .banner.error { border-color: rgba(248, 81, 73, 0.5); background: rgba(248, 81, 73, 0.08); color: #ffa198; }
+    .board-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .board-header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 14px 18px; background: #18202b; border-bottom: 1px solid var(--border);
+    }
+    .board-id { font-family: var(--mono); font-weight: 700; color: var(--accent); }
+    .board-grid { padding: 16px 18px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    @media (max-width: 900px) { .board-grid { grid-template-columns: 1fr; } }
+    .slot-card {
+      background: var(--bg-slot); border: 1px solid var(--border); border-radius: 10px;
+      padding: 13px 15px; display: flex; flex-direction: column; gap: 9px;
+    }
+    .slot-card.slot-display { grid-column: 1 / -1; background: #1a1f2e; }
+    .slot-card.slot-dirty { border-color: var(--amber); }
+    .slot-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .slot-badge { font-family: var(--mono); font-weight: 800; padding: 2px 8px; border-radius: 5px; background: #263142; color: var(--accent); }
+    .slot-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .slot-controls select { flex: 1; min-width: 210px; background: var(--bg-input); }
+    .slot-meta { font-family: var(--mono); font-size: 0.76rem; color: var(--text-dim); }
+    .log-panel { background: #0b0e13; border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; font-family: var(--mono); font-size: 0.78rem; }
+    #log-entries { max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; margin-top: 6px; }
+    .log-ok { color: #7ee787; }
+    .log-err { color: #ff7b72; }
+    .log-info { color: #79c0ff; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">JERBOA-1616-FOUR</span>
+      <span class="mode-pill">EXPERT · WEB SERIAL</span>
+    </div>
+    <div class="top-actions">
+      <a class="btn-link" href="./">&larr; Canvas Mode</a>
+      <button id="btn-add-usb" class="btn-primary" type="button">+ Add USB Board</button>
+      <button id="btn-rescan" type="button">Scan USB</button>
+      <button id="btn-program-all" class="btn-amber" type="button" disabled>Program All Changed (0)</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="global-alert" class="banner error" hidden></div>
+    <div id="boards-container">
+      <div class="banner">Click <strong>+ Add USB Board</strong> to select a <code>jerboa-1616-four</code> CH340 USB port in Chrome.</div>
+    </div>
+    <div class="log-panel">
+      <div>Activity Log</div>
+      <div id="log-entries"></div>
+    </div>
+  </main>
+
+  <script src="updi_webserial.js"></script>
+  <script src="expert_app.js"></script>
+</body>
+</html>
