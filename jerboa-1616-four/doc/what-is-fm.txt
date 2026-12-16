@@ -1,0 +1,50 @@
+driving one oscillator's frequency with another at audio rates is
+frequency modulation
+
+In synthesizer design, however, the term FM synthesis implies several
+specific architectural traits that a naive "VCO plugged into a VCO"
+patch usually lacks:Linear vs
+
+Exponential FM: Most analog VCOs have 1V/Octave (exponential) pitch inputs
+
+Feeding an audio-rate sine wave into an exponential input shifts the
+perceived pitch upward as modulation depth increases, because $+1\text{V}$
+doubles the frequency while $-1\text{V}$ only halves it
+
+Playable FM requires linear FM (constant $\text{Hz/V}$) so the center
+pitch stays anchored across the keyboard.Through-Zero FM (TZFM): Under
+deep linear FM, the instantaneous frequency swings below $0\text{ Hz}$
+
+A standard analog VCO simply stalls at $0\text{ Hz}$, clamping the
+waveform and throwing off the pitch
+
+Clean, symmetrical sidebands at high modulation depths require a
+through-zero core that reverses the oscillator's phase direction when
+the frequency goes negative.Phase Modulation (PM) in Disguise: Almost all
+digital "FM" synths—from John Chowning's original papers to the Yamaha
+DX7—actually implement Phase Modulation:
+
+$$y(t) = \sin\big(\omega_c t + I \sin(\omega_m t)\big)$$
+
+Modulating phase rather than frequency
+eliminates DC-offset pitch drift and handles negative-frequency phase
+reversals automatically.Enveloped Modulation Index (Operators): Patching
+one VCO straight into another yields a static timbre
+
+Musical FM inserts a VCA and an envelope generator between the modulator
+and the carrier (bundled together as an operator)
+
+Sweeping the modulation index ($I$) over time dynamically redistributes
+energy across the sidebands—governed by Bessel functions—acting as
+the FM equivalent of a subtractive low-pass filter.Locked Ratios and
+Algorithms: Both oscillators must track the keyboard together at stable
+ratios—integer ratios ($1:1$, $2:1$, $3:2$) for harmonic tones, and
+non-integer ratios for metallic or bell-like inharmonics
+
+Multi-operator synths arrange these into algorithms (cascaded stacks,
+parallel carriers, and single-operator self-feedback to generate
+sawtooth-like or noisy spectra).In short, a bare VCO-into-VCO patch
+gives you raw, pitch-unstable frequency modulation (great for chaotic
+sci-fi effects), whereas "FM synthesis" implies linear or phase-based
+modulation, stable frequency ratios, and dynamic envelope control over
+the modulation depth.

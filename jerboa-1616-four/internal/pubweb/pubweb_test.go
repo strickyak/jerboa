@@ -27,8 +27,8 @@ func TestMountUnderJerboaPrefixAndStripPrefix(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewHandler(Prefix=/jerboa): %v", err)
 	}
-	if got := len(jerboaHandler.Catalog().Entries); got != 44 {
-		t.Fatalf("expected 44 allowlisted .hex entries loaded from %s, got %d", hexRoot, got)
+	if got := len(jerboaHandler.Catalog().Entries); got != 46 {
+		t.Fatalf("expected 46 allowlisted .hex entries loaded from %s, got %d", hexRoot, got)
 	}
 
 	parentMux := http.NewServeMux()
@@ -111,8 +111,8 @@ func TestMountUnderJerboaPrefixAndStripPrefix(t *testing.T) {
 		t.Fatalf("decode catalog: %v", err)
 	}
 	res.Body.Close()
-	if len(catResp.Entries) != 44 {
-		t.Fatalf("expected 44 catalog entries, got %d", len(catResp.Entries))
+	if len(catResp.Entries) != 46 {
+		t.Fatalf("expected 46 catalog entries, got %d", len(catResp.Entries))
 	}
 
 	// 5. Every single allowlisted .hex file downloads cleanly and parses back to exact FlashBytes.
@@ -189,8 +189,8 @@ func TestPageCRC32FingerprintsAllOverwritePairs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadCatalogFromDir: %v", err)
 	}
-	if len(cat.Entries) != 44 {
-		t.Fatalf("expected 44 entries, got %d", len(cat.Entries))
+	if len(cat.Entries) != 46 {
+		t.Fatalf("expected 46 entries, got %d", len(cat.Entries))
 	}
 
 	blank := make([]byte, pubweb.FlashSampleHeadBytes)

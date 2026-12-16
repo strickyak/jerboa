@@ -555,30 +555,32 @@
     ctx.strokeStyle = "#233044";
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(innerX, y + 47);
-    ctx.lineTo(innerX + innerW, y + 47);
+    ctx.moveTo(innerX, y + 45);
+    ctx.lineTo(innerX + innerW, y + 45);
     ctx.stroke();
 
     const groups = paletteGroups();
     if (!groups.length) return;
 
-    const listTop = y + 54;
-    const listBottom = y + h - 8;
+    const listTop = y + 50;
+    const listBottom = y + h - 6;
     const availH = listBottom - listTop;
 
     const totalRows = groups.reduce(function (acc, g) {
       return acc + Math.ceil(g.tiles.length / 2);
     }, 0);
+    const extremeDense = totalRows >= 25;
+    const hyperDense = totalRows >= 21;
     const ultraDense = totalRows >= 18;
     const dense = totalRows >= 14;
-    const hdrH = ultraDense ? 13 : (dense ? 15 : 17);
-    const groupGap = ultraDense ? 4.5 : (dense ? 5.5 : 8);
-    const rowGap = ultraDense ? 3 : (dense ? 3.5 : 4.5);
+    const hdrH = extremeDense ? 11 : (hyperDense ? 12 : (ultraDense ? 13 : (dense ? 15 : 17)));
+    const groupGap = extremeDense ? 3 : (hyperDense ? 3.5 : (ultraDense ? 4.5 : (dense ? 5.5 : 8)));
+    const rowGap = extremeDense ? 2 : (hyperDense ? 2.5 : (ultraDense ? 3 : (dense ? 3.5 : 4.5)));
     const fixedOverhead =
       groups.length * hdrH +
       Math.max(0, groups.length - 1) * groupGap +
       Math.max(0, totalRows - groups.length) * rowGap;
-    const tileH = Math.max(18, Math.min(34, Math.floor((availH - fixedOverhead) / Math.max(1, totalRows))));
+    const tileH = Math.max(17, Math.min(34, Math.floor((availH - fixedOverhead) / Math.max(1, totalRows))));
     const colGap = 8;
     const colW = Math.floor((innerW - colGap) / 2);
 
@@ -586,8 +588,8 @@
     for (let gi = 0; gi < groups.length; gi++) {
       const g = groups[gi];
       ctx.fillStyle = g.headerColor;
-      ctx.font = "800 11px ui-monospace, monospace";
-      ctx.fillText(truncateText(g.title, innerW), innerX, cy + 11);
+      ctx.font = extremeDense ? "800 10px ui-monospace, monospace" : "800 11px ui-monospace, monospace";
+      ctx.fillText(truncateText(g.title, innerW), innerX, cy + (extremeDense ? 9.5 : 11));
       cy += hdrH;
 
       for (let i = 0; i < g.tiles.length; i++) {
@@ -618,22 +620,23 @@
           lw = 2.6;
         }
 
-        fillStrokeRoundRect(rect.x, rect.y, rect.w, rect.h, 6, fill, stroke, lw);
+        fillStrokeRoundRect(rect.x, rect.y, rect.w, rect.h, rect.h <= 19 ? 5 : 6, fill, stroke, lw);
 
+        const veryCompactTile = rect.h <= 19;
         const compactTile = rect.h <= 23;
         const maxLabelW = g.showRYG ? rect.w - 48 : rect.w - 20;
         ctx.font = g.monoLabel
-          ? (compactTile ? "700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" : "700 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace")
-          : (compactTile ? "600 11.5px -apple-system, BlinkMacSystemFont, sans-serif" : "600 12.5px -apple-system, BlinkMacSystemFont, sans-serif");
+          ? (veryCompactTile ? "700 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" : (compactTile ? "700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" : "700 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"))
+          : (veryCompactTile ? "600 11px -apple-system, BlinkMacSystemFont, sans-serif" : (compactTile ? "600 11.5px -apple-system, BlinkMacSystemFont, sans-serif" : "600 12.5px -apple-system, BlinkMacSystemFont, sans-serif"));
         ctx.fillStyle = isSelected ? "#ffffff" : "#e6edf3";
         ctx.fillText(
           truncateText(t.label, maxLabelW),
           rect.x + 10,
-          rect.y + Math.round(rect.h / 2) + (compactTile ? 4 : 4.5)
+          rect.y + Math.round(rect.h / 2) + (veryCompactTile ? 3.8 : (compactTile ? 4 : 4.5))
         );
 
         if (g.showRYG) {
-          drawOctalRYGDots(rect.x + rect.w - 10, rect.y + rect.h / 2, t.octalLeds, compactTile ? 2.9 : 3.2, 9.5);
+          drawOctalRYGDots(rect.x + rect.w - 10, rect.y + rect.h / 2, t.octalLeds, veryCompactTile ? 2.6 : (compactTile ? 2.9 : 3.2), veryCompactTile ? 9.0 : 9.5);
         }
 
         hitRegions.push({

@@ -53,7 +53,9 @@ THIRD_HEX := \
 	third/quantizer.hex \
 	third/arpeggio.hex \
 	third/tune.hex \
-	third/harmonics.hex
+	third/harmonics.hex \
+	third/fm.hex \
+	third/triangle.hex
 
 ALL_HEX := $(ROOT_HEX) $(SINGLE_HEX) $(THIRD_HEX)
 
@@ -304,6 +306,20 @@ mod-third-harmonics/generated_harmonics_tables.h: cmd/make-harmonics-tables/main
 
 third/harmonics.hex: mod-third-harmonics/harmonics.c firmware/jerboa1616.h firmware/jerboa_third.h mod-third-harmonics/generated_harmonics_tables.h $(AVRLINK)
 	$(call build_third_hex,mod-third-harmonics/harmonics.c,)
+
+mod-third-fm/generated_fm_tables.h: cmd/make-fm-tables/main.go
+	@mkdir -p mod-third-fm
+	$(GOENV) go run ./cmd/make-fm-tables > $@
+
+third/fm.hex: mod-third-fm/fm.c firmware/jerboa1616.h firmware/jerboa_third.h mod-third-fm/generated_fm_tables.h $(AVRLINK)
+	$(call build_third_hex,mod-third-fm/fm.c,)
+
+mod-third-triangle/generated_triangle_tables.h: cmd/make-triangle-tables/main.go
+	@mkdir -p mod-third-triangle
+	$(GOENV) go run ./cmd/make-triangle-tables > $@
+
+third/triangle.hex: mod-third-triangle/triangle.c firmware/jerboa1616.h firmware/jerboa_third.h mod-third-triangle/generated_triangle_tables.h $(AVRLINK)
+	$(call build_third_hex,mod-third-triangle/triangle.c,)
 
 # ---------------------------------------------------------------------------
 # Tests, Cross-Compilation & Hardware Helpers

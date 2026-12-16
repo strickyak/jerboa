@@ -61,6 +61,8 @@ func TestFirmwareHexIntegrity(t *testing.T) {
 		{".build/third/arpeggio.o", "third/arpeggio.hex"},
 		{".build/third/tune.o", "third/tune.hex"},
 		{".build/third/harmonics.o", "third/harmonics.hex"},
+		{".build/third/fm.o", "third/fm.hex"},
+		{".build/third/triangle.o", "third/triangle.hex"},
 	}
 
 	for _, tc := range cases {
