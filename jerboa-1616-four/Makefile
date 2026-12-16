@@ -46,15 +46,20 @@ SINGLE_HEX := \
 	single/tritone_ch2.hex \
 	single/robots_t.hex
 
-ALL_HEX := $(ROOT_HEX) $(SINGLE_HEX)
+THIRD_HEX := \
+	third/vco.hex
 
-.PHONY: all hex single build test cross clean scan leds ports serve vfo1 smiley scope fft dual quad quint display mod2 mod3 robots_t tritone_player
+ALL_HEX := $(ROOT_HEX) $(SINGLE_HEX) $(THIRD_HEX)
+
+.PHONY: all hex single third build test cross clean scan leds ports serve vfo1 smiley scope fft dual quad quint display mod2 mod3 robots_t tritone_player
 
 all: hex build
 
 hex: $(ALL_HEX)
 
 single: $(SINGLE_HEX)
+
+third: $(THIRD_HEX)
 
 $(AVRLINK): cmd/avrlink/main.go internal/avrlink/avrlink.go
 	@mkdir -p .build
@@ -253,6 +258,19 @@ single/robots_t.hex: mod-robots-t/robots_t.c firmware/jerboa1616.h mod-robots-t/
 	$(call build_single_hex,mod-robots-t/robots_t.c,-DSINGLE_GREEN_LED=1)
 
 # ---------------------------------------------------------------------------
+# Third-Generation Modules (third/*.hex — Octal RYG @ 10% PWM + 0x3800 UPDI Mailbox)
+# ---------------------------------------------------------------------------
+
+define build_third_hex
+	@mkdir -p third .build/third
+	$(AVR_CC) $(AVR_CFLAGS) $(2) -c $(1) -o .build/third/$(basename $(notdir $@)).o
+	$(AVRLINK) -in .build/third/$(basename $(notdir $@)).o -out $@ -bin .build/third/$(basename $(notdir $@)).bin
+endef
+
+third/vco.hex: mod-third-vco/vco.c firmware/jerboa1616.h firmware/jerboa_third.h mod-vfo1/generated_vfo1_tables.h $(AVRLINK)
+	$(call build_third_hex,mod-third-vco/vco.c,)
+
+# ---------------------------------------------------------------------------
 # Tests, Cross-Compilation & Hardware Helpers
 # ---------------------------------------------------------------------------
 
@@ -282,4 +300,4 @@ serve: build
 	./jerboa --listen=':8080'
 
 clean:
-	rm -rf jerboa dist .build $(ROOT_HEX) $(SINGLE_HEX) mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-disp-fft/*.o mod-disp-fft/*.bin mod-disp-dual/*.o mod-disp-dual/*.bin mod-disp-quad/*.o mod-disp-quad/*.bin mod-disp-quint/*.o mod-disp-quint/*.bin mod-disp-display/*.o mod-disp-display/*.bin mod-mod2/*.o mod-mod2/*.bin mod-mod3/*.o mod-mod3/*.bin mod-robots-t/*.o mod-robots-t/*.bin mod-tritone-player/*.o mod-tritone-player/*.bin mod-idle/*.o mod-idle/*.bin
+	rm -rf jerboa dist .build $(ROOT_HEX) $(SINGLE_HEX) $(THIRD_HEX) mod-vfo1/*.o mod-vfo1/*.bin mod-disp-smiley/*.o mod-disp-smiley/*.bin mod-disp-scope/*.o mod-disp-scope/*.bin mod-disp-fft/*.o mod-disp-fft/*.bin mod-disp-dual/*.o mod-disp-dual/*.bin mod-disp-quad/*.o mod-disp-quad/*.bin mod-disp-quint/*.o mod-disp-quint/*.bin mod-disp-display/*.o mod-disp-display/*.bin mod-mod2/*.o mod-mod2/*.bin mod-mod3/*.o mod-mod3/*.bin mod-robots-t/*.o mod-robots-t/*.bin mod-tritone-player/*.o mod-tritone-player/*.bin mod-idle/*.o mod-idle/*.bin mod-third-*/*.o mod-third-*/*.bin

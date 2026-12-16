@@ -22,11 +22,13 @@ func TestCatalogLoadsAndUniqueFingerprints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadCatalog(\"\") failed: %v", err)
 	}
-	if len(cat.Entries) != 37 {
-		t.Fatalf("expected 37 catalog entries (25 single + 12 root), got %d", len(cat.Entries))
+	if len(cat.Entries) != 38 {
+		t.Fatalf("expected 38 catalog entries (25 single + 12 root + 1 third), got %d", len(cat.Entries))
 	}
 
-	// Verify every catalog entry has a concise ShortTitle sized for the 1500x800 Canvas UI.
+	// Verify every catalog entry has a concise ShortTitle sized for the 1500x800 Canvas UI,
+	// and validate Third-Generation octal mode metadata.
+	seenTags := make(map[uint8]string)
 	for _, e := range cat.Entries {
 		st := strings.TrimSpace(e.ShortTitle)
 		if st == "" {
@@ -34,6 +36,29 @@ func TestCatalogLoadsAndUniqueFingerprints(t *testing.T) {
 		}
 		if len(st) > 22 {
 			t.Fatalf("catalog entry %s ShortTitle %q is too long (%d chars > 22)", e.ID, st, len(st))
+		}
+		if e.Generation == 3 {
+			if e.ModuleTag == 0 {
+				t.Fatalf("Third-Gen entry %s missing ModuleTag", e.ID)
+			}
+			if prev, dup := seenTags[e.ModuleTag]; dup {
+				t.Fatalf("duplicate Third-Gen ModuleTag %d on %s and %s", e.ModuleTag, prev, e.ID)
+			}
+			seenTags[e.ModuleTag] = e.ID
+			if _, ok := e.ModeByOctal(e.DefaultMode); !ok {
+				t.Fatalf("Third-Gen entry %s DefaultMode %d not found in Modes", e.ID, e.DefaultMode)
+			}
+			for _, m := range e.Modes {
+				if m.Octal < 1 || m.Octal > 7 {
+					t.Fatalf("%s: invalid octal mode %d (mode 0 is reserved)", e.ID, m.Octal)
+				}
+				if wantLED := updi.FormatLEDSpec(m.Octal); m.LEDSpec != wantLED {
+					t.Fatalf("%s mode %d: LEDSpec = %q, want %q", e.ID, m.Octal, m.LEDSpec, wantLED)
+				}
+				if strings.TrimSpace(m.Label) == "" || strings.TrimSpace(m.Title) == "" {
+					t.Fatalf("%s mode %d: missing Label or Title", e.ID, m.Octal)
+				}
+			}
 		}
 	}
 
@@ -99,6 +124,7 @@ type mockBoardDriver struct {
 	boardIDs    map[string]string
 	dSerials    map[string]string
 	flashByPort map[string]map[mux.Target][]byte
+	modeByPort  map[string]map[mux.Target]uint8
 	identified  []string
 }
 
@@ -113,9 +139,11 @@ func newMockBoardDriver(cat *Catalog) *mockBoardDriver {
 			"/dev/mockUSB1": "3054304C493227931B41",
 		},
 		flashByPort: make(map[string]map[mux.Target][]byte),
+		modeByPort:  make(map[string]map[mux.Target]uint8),
 	}
 	for _, p := range d.ports {
 		d.flashByPort[p] = make(map[mux.Target][]byte)
+		d.modeByPort[p] = make(map[mux.Target]uint8)
 		for _, tgt := range mux.AllTargets {
 			mem := make([]byte, updi.FlashSize)
 			for i := range mem {
@@ -192,12 +220,13 @@ func (m *mockBoardDriver) ScanBoard(dp DiscoveredPort, baud uint, cat *Catalog) 
 			FlashBlank:         blank,
 			DetectedFirmwareID: fwID,
 			DetectedTitle:      title,
+			DetectedMode:       m.modeByPort[dp.Port][t],
 		})
 	}
 	return bs, nil
 }
 
-func (m *mockBoardDriver) ProgramTargets(portPath string, baud uint, items []ResolvedProgramItem) ([]ProgramTargetResult, error) {
+func (m *mockBoardDriver) ProgramTargets(portPath string, baud uint, cat *Catalog, items []ResolvedProgramItem) ([]ProgramTargetResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	tMap, ok := m.flashByPort[portPath]
@@ -206,18 +235,37 @@ func (m *mockBoardDriver) ProgramTargets(portPath string, baud uint, items []Res
 	}
 	var results []ProgramTargetResult
 	for _, it := range items {
-		padded := padToFlashPage(it.Image)
-		// Page-level overwrite without full chip erase (matches real WriteFlash!):
-		copy(tMap[it.Target][it.BaseOffset:], padded)
-		results = append(results, ProgramTargetResult{
+		mem := tMap[it.Target]
+		curID, blank := cat.MatchFlashSample(mem[:FlashSampleHeadBytes], func(off uint16, n int) ([]byte, error) {
+			return mem[off : int(off)+n], nil
+		})
+		res := ProgramTargetResult{
 			Target:             string(it.Target),
 			FirmwareID:         it.Entry.ID,
 			FirmwareShortTitle: it.Entry.ShortTitle,
 			FirmwareTitle:      it.Entry.Title,
-			Bytes:              len(it.Image),
+			Mode:               it.Mode,
 			DurationMs:         12,
 			Verified:           true,
-		})
+		}
+		if it.Mode != 0 {
+			if ms, ok := it.Entry.ModeByOctal(it.Mode); ok {
+				res.ModeLabel = ms.Label
+				res.LEDSpec = ms.LEDSpec
+			}
+		}
+		if it.Entry.Generation == 3 && !blank && curID == it.Entry.ID && it.Mode != 0 {
+			// Mode-only UPDI switch @ 0x3800 without writing Flash!
+			m.modeByPort[portPath][it.Target] = it.Mode
+			res.ModeOnly = true
+			res.Bytes = 0
+		} else {
+			padded := padToFlashPage(it.Image)
+			copy(mem[it.BaseOffset:], padded)
+			m.modeByPort[portPath][it.Target] = it.Mode
+			res.Bytes = len(it.Image)
+		}
+		results = append(results, res)
 	}
 	return results, nil
 }
@@ -363,5 +411,55 @@ func TestWebServerAPIEndToEnd(t *testing.T) {
 	}
 	if len(drv.identified) != 1 || drv.identified[0] != "/dev/mockUSB1:X,Y,Z,T" {
 		t.Fatalf("unexpected identified log: %+v", drv.identified)
+	}
+
+	// 6. Third-Generation VCO: flash + seed initial mode 6 (ry = LFO_SIN), then fast-switch
+	//    via UPDI mailbox @ 0x3800 to mode 1 (g = TRI) with ModeOnly=true (0 Flash bytes),
+	//    and reject unassigned octal mode 3.
+	badModeBody := `{"port":"/dev/mockUSB1","assignments":[{"target":"X","firmwareId":"third/vco.hex","mode":3}]}`
+	res, err = http.Post(ts.URL+"/api/program", "application/json", strings.NewReader(badModeBody))
+	if err != nil {
+		t.Fatalf("POST /api/program (bad mode): %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unassigned VCO mode 3, got %d", res.StatusCode)
+	}
+
+	vcoFlashBody := `{"port":"/dev/mockUSB1","assignments":[{"target":"X","firmwareId":"third/vco.hex","mode":6}]}`
+	res, err = http.Post(ts.URL+"/api/program", "application/json", strings.NewReader(vcoFlashBody))
+	if err != nil {
+		t.Fatalf("POST /api/program (third/vco.hex mode 6): %v", err)
+	}
+	_ = json.NewDecoder(res.Body).Decode(&progResp)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || progResp.Results[0].ModeOnly || progResp.Results[0].Bytes == 0 ||
+		progResp.Results[0].Mode != 6 || progResp.Results[0].ModeLabel != "LFO_SIN" || progResp.Results[0].LEDSpec != "ry" {
+		t.Fatalf("unexpected initial VCO flash result: %+v", progResp)
+	}
+
+	// Second request on same target switches mode 6 -> mode 1 without reflashing!
+	vcoSwitchBody := `{"port":"/dev/mockUSB1","assignments":[{"target":"X","firmwareId":"third/vco.hex","mode":1}]}`
+	res, err = http.Post(ts.URL+"/api/program", "application/json", strings.NewReader(vcoSwitchBody))
+	if err != nil {
+		t.Fatalf("POST /api/program (third/vco.hex fast switch mode 1): %v", err)
+	}
+	_ = json.NewDecoder(res.Body).Decode(&progResp)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || !progResp.Results[0].ModeOnly || progResp.Results[0].Bytes != 0 ||
+		progResp.Results[0].Mode != 1 || progResp.Results[0].ModeLabel != "TRI" || progResp.Results[0].LEDSpec != "g" {
+		t.Fatalf("expected ModeOnly=true fast UPDI switch to TRI [g], got %+v", progResp)
+	}
+
+	res, err = http.Get(ts.URL + "/api/boards")
+	if err != nil {
+		t.Fatalf("GET /api/boards after VCO mode switch: %v", err)
+	}
+	_ = json.NewDecoder(res.Body).Decode(&boardsResp)
+	res.Body.Close()
+	gotX := boardsResp.Boards[0].Targets[0]
+	if gotX.DetectedFirmwareID != "third/vco.hex" || gotX.DetectedMode != 1 ||
+		gotX.DetectedModeLabel != "TRI" || gotX.DetectedLEDSpec != "g" {
+		t.Fatalf("Board 0 (mockUSB1) [X] after mode switch = %+v, want third/vco.hex mode 1 TRI [g]", gotX)
 	}
 }

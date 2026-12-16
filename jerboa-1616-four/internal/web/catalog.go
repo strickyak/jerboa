@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	jerboa "github.com/strickyak/jerboa2-attiny1616-mod-synth/jerboa-1616-four"
 	"github.com/strickyak/jerboa2-attiny1616-mod-synth/jerboa-1616-four/internal/mux"
@@ -42,21 +43,44 @@ type PinDoc struct {
 	LEDs string `json:"leds,omitempty"`
 }
 
+// ModeSpec describes one octal R/Y/G mode (1..7) of a Third-Generation module.
+type ModeSpec struct {
+	Octal   uint8  `json:"octal"`   // 1..7 (R=4, Y=2, G=1)
+	LEDSpec string `json:"ledSpec"` // "g", "y", "yg", "r", "rg", "ry", "ryg"
+	Label   string `json:"label"`   // Short prominent UI label, e.g. "TRI", "LFO_TRI"
+	Title   string `json:"title"`   // Full mode name
+	Summary string `json:"summary"` // Functional description shown on hover / selection
+}
+
 // FirmwareEntry describes one selectable firmware image in the catalog.
 type FirmwareEntry struct {
-	ID         string     `json:"id"`         // Relative .hex path, e.g. "single/vcf.hex" or "scope.hex"
-	ShortTitle string     `json:"shortTitle"` // Concise label for 1500x800 Canvas regions & sidebar tiles
-	Title      string     `json:"title"`      // Human-friendly dropdown label
-	Category   string     `json:"category"`   // <optgroup> heading
-	Role       TargetRole `json:"role"`       // "voice", "display", or "any"
-	SingleMode bool       `json:"singleMode"` // true for single/*.hex (steady Green LED, or off for idle)
-	Summary    string     `json:"summary"`    // Concise functional description
-	Pins       PinDoc     `json:"pins"`       // Live pin cheatsheet
-	FlashBytes int        `json:"flashBytes"` // Unpadded linked binary size in bytes
-	BaseOffset uint16     `json:"baseOffset"` // Flash start offset (0x0000)
+	ID          string     `json:"id"`                    // Relative .hex path, e.g. "third/vco.hex"
+	ShortTitle  string     `json:"shortTitle"`            // Concise module label, e.g. "VCO"
+	Title       string     `json:"title"`                 // Human-friendly dropdown label
+	Category    string     `json:"category"`              // <optgroup> heading
+	Role        TargetRole `json:"role"`                  // "voice", "display", or "any"
+	Generation  int        `json:"generation"`            // 1 = multi-mode bundle, 2 = single/*.hex, 3 = third/*.hex
+	ModuleTag   uint8      `json:"moduleTag,omitempty"`   // Third-Gen module tag (1..6) stored at 0x3803
+	DefaultMode uint8      `json:"defaultMode,omitempty"` // Default boot octal mode (1..7) for Third-Gen modules
+	Modes       []ModeSpec `json:"modes,omitempty"`       // Octal R/Y/G modes for Third-Gen modules
+	SingleMode  bool       `json:"singleMode"`            // true for single/*.hex (steady Green LED, or off for idle)
+	Summary     string     `json:"summary"`               // Concise functional description
+	Pins        PinDoc     `json:"pins"`                  // Live pin cheatsheet
+	FlashBytes  int        `json:"flashBytes"`            // Unpadded linked binary size in bytes
+	BaseOffset  uint16     `json:"baseOffset"`            // Flash start offset (0x0000)
 
 	image     []byte // Exact unpadded binary bytes
-	paddedImg []byte // Padded with 0xFF to 64-byteATtiny1616 Flash page multiple
+	paddedImg []byte // Padded with 0xFF to 64-byte ATtiny1616 Flash page multiple
+}
+
+// ModeByOctal looks up an octal mode 1..7 on a Third-Generation FirmwareEntry.
+func (e *FirmwareEntry) ModeByOctal(octal uint8) (ModeSpec, bool) {
+	for _, ms := range e.Modes {
+		if ms.Octal == octal {
+			return ms, true
+		}
+	}
+	return ModeSpec{}, false
 }
 
 // SupportsTarget reports whether this firmware is intended for target t.
@@ -108,6 +132,15 @@ func LoadCatalog(workDir string) (*Catalog, error) {
 		}
 		if baseOff != 0 {
 			return nil, fmt.Errorf("catalog %s: expected base offset 0x0000, got 0x%04X", entry.ID, baseOff)
+		}
+		if entry.Generation == 0 {
+			if strings.HasPrefix(entry.ID, "third/") || len(entry.Modes) > 0 {
+				entry.Generation = 3
+			} else if entry.SingleMode {
+				entry.Generation = 2
+			} else {
+				entry.Generation = 1
+			}
 		}
 		entry.BaseOffset = baseOff
 		entry.FlashBytes = len(img)
@@ -352,7 +385,7 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 		// -----------------------------------------------------------------
 		{
 			ID:         "single/idle.hex",
-			ShortTitle: "Idle / Off",
+			ShortTitle: "IDLE",
 			Title:      "Idle / Quiet (All LEDs Off)",
 			Category:   "Standby",
 			Role:       RoleAny,
@@ -363,6 +396,62 @@ func defaultFirmwareSpecs() []FirmwareEntry {
 				L:    "0 V (OFF)",
 				M:    "0 V (OFF)",
 				LEDs: "R, Y, G, L, M all OFF (blanks OLED on D)",
+			},
+		},
+
+		// -----------------------------------------------------------------
+		// Third-Generation Modules (third/*.hex — Octal RYG + 0x3800 UPDI Mode Switch)
+		// -----------------------------------------------------------------
+		{
+			ID:          "third/vco.hex",
+			ShortTitle:  "VCO",
+			Title:       "VCO — Third-Gen VCO / LFO Oscillator (TRI, SIN, LFO_TRI, LFO_SIN)",
+			Category:    "Third Generation Modules (Octal RYG + Instant UPDI Mode)",
+			Role:        RoleVoice,
+			Generation:  3,
+			ModuleTag:   1,
+			DefaultMode: 1,
+			SingleMode:  false,
+			Summary:     "1.00 V/oct Triangle & Sine VCO / LFO with variable-duty pulse wave on L (C = 50:50..1:99) and instant UPDI octal mode switching.",
+			Modes: []ModeSpec{
+				{
+					Octal:   1,
+					LEDSpec: "g",
+					Label:   "TRI",
+					Title:   "Audio-Rate Triangle VCO (55 Hz .. 1.1+ kHz)",
+					Summary: "1.00 V/oct linear triangle oscillator on F (55 Hz A1 at 0 V, 440 Hz A4 at 3.00 V; pitch = K+A+B) + variable-duty pulse wave on L (C = duty).",
+				},
+				{
+					Octal:   2,
+					LEDSpec: "y",
+					Label:   "SIN",
+					Title:   "Audio-Rate Sine VCO (55 Hz .. 1.1+ kHz)",
+					Summary: "1.00 V/oct pure sine oscillator on F (55 Hz A1 at 0 V, 440 Hz A4 at 3.00 V; pitch = K+A+B) + variable-duty pulse wave on L (C = duty).",
+				},
+				{
+					Octal:   5,
+					LEDSpec: "rg",
+					Label:   "LFO_TRI",
+					Title:   "Low-Frequency Triangle LFO (0.25 Hz .. 5+ Hz)",
+					Summary: "1.00 V/oct low-frequency triangle sweep CV on F (0.25 Hz at 0 V, 5.06 Hz at +4.34 V; rate = K+A+B) + variable-duty clock/gate pulse on L (C = duty).",
+				},
+				{
+					Octal:   6,
+					LEDSpec: "ry",
+					Label:   "LFO_SIN",
+					Title:   "Low-Frequency Sine LFO (0.25 Hz .. 5+ Hz)",
+					Summary: "1.00 V/oct smooth low-frequency sine modulator CV on F (0.25 Hz at 0 V, 5.06 Hz at +4.34 V; rate = K+A+B) + variable-duty clock/gate pulse on L (C = duty).",
+				},
+			},
+			Pins: PinDoc{
+				K:    "Pitch / rate knob + CV (1.00 V/oct, summed with A+B)",
+				A:    "1.00 V/oct pitch / rate CV input",
+				B:    "1.00 V/oct pitch / rate / FM CV input",
+				C:    "Pulse duty CV on L (0 V = 50:50 square, +4.34 V = 1:99 trigger)",
+				F:    "Triangle or Sine analog output (0 .. +4.34 V)",
+				L:    "Variable-duty pulse / clock output (0 .. +5 V) + white LED",
+				Push: "Cycles TRI [g] -> SIN [y] -> LFO_TRI [rg] -> LFO_SIN [ry]",
+				LEDs: "Steady octal R/Y/G mode @ 10% PWM (g=TRI, y=SIN, rg=LFO_TRI, ry=LFO_SIN)",
 			},
 		},
 

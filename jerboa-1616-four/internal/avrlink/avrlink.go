@@ -58,6 +58,7 @@ type LinkStats struct {
 	VectorsBytes int
 	TextBytes    int
 	RodataBytes  int
+	MailboxBytes int
 	DataBytes    int
 	BSSBytes     int
 	TotalFlash   int
@@ -160,8 +161,29 @@ func LinkObject(objPath string) ([]byte, LinkStats, error) {
 		}
 	}
 
-	// 4. Place writable .data* sections: LMA in Flash at flashPos, VMA in SRAM at 0x3800+.
+	// 3b. Place optional .updi_mailbox section at fixed SRAM base 0x3800..0x3803
+	//     (used by Third-Generation modules for instant UPDI mode switching; omitted
+	//     by Gen 1/2 modules so their binary images remain bit-for-bit identical).
 	sramPos := ATtiny1616SRAMBase
+	for idx, sec := range ef.Sections {
+		if _, done := placements[idx]; done {
+			continue
+		}
+		if sec.Name == ".updi_mailbox" && (sec.Flags&elf.SHF_ALLOC) != 0 {
+			sz := int(sec.Size)
+			placements[idx] = &secPlacement{
+				flashOff: -1,
+				vma:      sramPos,
+				size:     sz,
+				isCode:   false,
+			}
+			stats.MailboxBytes += sz
+			sramPos += sz
+		}
+	}
+
+	// 4. Place writable .data* sections: LMA in Flash at flashPos, VMA in SRAM after .updi_mailbox.
+	dataSRAMStart := sramPos
 	dataFlashStart := flashPos
 	for idx, sec := range ef.Sections {
 		if _, done := placements[idx]; done {
@@ -188,6 +210,9 @@ func LinkObject(objPath string) ([]byte, LinkStats, error) {
 	// 5. Place .bss* (SHT_NOBITS) in SRAM right after .data.
 	bssSRAMStart := sramPos
 	for idx, sec := range ef.Sections {
+		if _, done := placements[idx]; done {
+			continue
+		}
 		if sec.Type == elf.SHT_NOBITS && (sec.Flags&elf.SHF_ALLOC) != 0 {
 			sz := int(sec.Size)
 			placements[idx] = &secPlacement{
@@ -224,8 +249,8 @@ func LinkObject(objPath string) ([]byte, LinkStats, error) {
 	// Provide built-in linker symbols for startup code (__data_load_start, etc.).
 	builtinSyms := map[string]int{
 		"__data_load_start": ATtiny1616FlashDataBase + dataFlashStart,
-		"__data_start":      ATtiny1616SRAMBase,
-		"__data_end":        ATtiny1616SRAMBase + stats.DataBytes,
+		"__data_start":      dataSRAMStart,
+		"__data_end":        dataSRAMStart + stats.DataBytes,
 		"__bss_start":       bssSRAMStart,
 		"__bss_end":         bssSRAMStart + stats.BSSBytes,
 		"__stack":           ATtiny1616SRAMBase + ATtiny1616SRAMSize - 1, // 0x3FFF

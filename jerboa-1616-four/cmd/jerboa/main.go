@@ -30,6 +30,7 @@ Commands:
   ports        List discovered candidate CH340 / USB serial ports
   read-flash   Read Flash memory from a target (hex dump or save .hex/.bin)
   flash        Program and verify .hex or .bin firmware onto target(s)
+  mode         Inspect or instantly switch Third-Gen octal mode (1..7 or r/y/g) via UPDI @ 0x3800
   erase        Perform UPDI chip erase on target(s)
   leds         Non-destructively walk R/Y/G/L/M LEDs via UPDI I/O registers (no Flash write)
   serve        Start the HTTP multi-board web programmer UI (default :8080)
@@ -318,12 +319,31 @@ func cmdReadFlash(portFlag string, baud uint, args []string) error {
 func cmdFlash(portFlag string, baud uint, args []string) error {
 	fs := flag.NewFlagSet("flash", flag.ExitOnError)
 	targetSpec := fs.String("target", "", "Target(s) to program: X, Y, Z, T, D (or comma-separated)")
+	modeSpec := fs.String("mode", "", "Optional initial Third-Gen octal mode (1..7 or r/y/g)")
 	noVerify := fs.Bool("no-verify", false, "Skip readback verification")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *targetSpec == "" || fs.NArg() != 1 {
-		return errors.New("usage: jerboa flash -target <X|Y|Z|T|D> <firmware.hex|firmware.bin>")
+		return errors.New("usage: jerboa flash -target <X|Y|Z|T|D> [-mode <1..7|r/y/g>] <firmware.hex|firmware.bin>")
+	}
+
+	var initMode uint8
+	var initModTag uint8
+	if strings.TrimSpace(*modeSpec) != "" {
+		m, err := updi.ParseOctalMode(*modeSpec)
+		if err != nil {
+			return err
+		}
+		initMode = m
+		if cat, cErr := web.LoadCatalog(""); cErr == nil {
+			for _, e := range cat.Entries {
+				if e.Generation == 3 && strings.HasSuffix(filepath.ToSlash(fs.Arg(0)), e.ID) {
+					initModTag = e.ModuleTag
+					break
+				}
+			}
+		}
 	}
 
 	targets, err := mux.ParseTargets(*targetSpec)
@@ -375,6 +395,13 @@ func cmdFlash(portFlag string, baud uint, args []string) error {
 		fmt.Printf("[%s] Writing %d bytes at Flash +0x%04X (verify=%v)...\n",
 			t, len(image), baseOff, !*noVerify)
 		err = client.WriteFlash(baseOff, image, !*noVerify)
+		if err == nil && initMode != 0 {
+			if initModTag != 0 {
+				err = client.SeedMailboxInNVMProg(initMode, initModTag)
+			} else {
+				err = client.STS8(updi.AddrUPDIReqMode, initMode)
+			}
+		}
 		leaveErr := client.LeaveNVMProg()
 		if err != nil {
 			return fmt.Errorf("[%s] flash failed: %w", t, err)
@@ -494,6 +521,77 @@ func cmdLEDs(portFlag string, baud uint, args []string) error {
 	return nil
 }
 
+func cmdMode(portFlag string, baud uint, args []string) error {
+	fs := flag.NewFlagSet("mode", flag.ExitOnError)
+	targetSpec := fs.String("target", "X", "Target(s) to inspect or switch: X, Y, Z, T (or comma-separated)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	targets, err := mux.ParseTargets(*targetSpec)
+	if err != nil {
+		return err
+	}
+
+	var setMode uint8
+	if fs.NArg() > 1 {
+		return errors.New("usage: jerboa mode -target <X|Y|Z|T> [1..7|g|y|yg|r|rg|ry|ryg]")
+	}
+	if fs.NArg() == 1 {
+		setMode, err = updi.ParseOctalMode(fs.Arg(0))
+		if err != nil {
+			return err
+		}
+	}
+
+	_, port, sel, client, err := openBoard(portFlag, baud)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = sel.Deselect()
+		_ = port.Close()
+	}()
+
+	for _, t := range targets {
+		if t == mux.TargetIdle {
+			continue
+		}
+		if err := sel.Select(t); err != nil {
+			return err
+		}
+		if setMode == 0 {
+			if _, err := client.InitSession(); err != nil {
+				return fmt.Errorf("[%s] init: %w", t, err)
+			}
+			mb, rErr := client.ReadMailbox()
+			if rErr != nil {
+				if err := client.EnterNVMProg(); err != nil {
+					return fmt.Errorf("[%s] unlock: %w", t, err)
+				}
+				mb, rErr = client.ReadMailbox()
+				_ = client.LeaveNVMProg()
+				if rErr != nil {
+					return fmt.Errorf("[%s] %w", t, rErr)
+				}
+			} else {
+				_ = client.STCS(updi.CS_CTRLB, (1<<updi.CTRLB_UPDIDIS_BIT)|(1<<updi.CTRLB_CCDETDIS_BIT))
+			}
+			fmt.Printf("[%s] mailbox@0x3800: cur=%d (%s) req=%d magic=0x%02X modTag=%d valid=%v\n",
+				t, mb.CurMode, updi.FormatLEDSpec(mb.CurMode), mb.ReqMode, mb.Magic, mb.ModTag, mb.ValidAny())
+			continue
+		}
+
+		start := time.Now()
+		live, err := client.SwitchThirdGenMode(setMode, 0)
+		if err != nil {
+			return fmt.Errorf("[%s] switch mode: %w", t, err)
+		}
+		fmt.Printf("[%s] Switched to mode %d (%s) in %s (live_no_reset=%v).\n",
+			t, setMode, updi.FormatLEDSpec(setMode), time.Since(start).Round(time.Millisecond), live)
+	}
+	return nil
+}
+
 func cmdServe(listenAddr, portFlag string, baud uint, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	subListen := fs.String("listen", listenAddr, "HTTP listen address (e.g. :8080 or 127.0.0.1:8080)")
@@ -549,6 +647,8 @@ func main() {
 		err = cmdReadFlash(*portFlag, *baudFlag, subArgs)
 	case "flash", "write":
 		err = cmdFlash(*portFlag, *baudFlag, subArgs)
+	case "mode":
+		err = cmdMode(*portFlag, *baudFlag, subArgs)
 	case "erase":
 		err = cmdErase(*portFlag, *baudFlag, subArgs)
 	case "leds", "blink":

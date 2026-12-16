@@ -14,6 +14,12 @@ const (
 	AddrVPORTB = 0x0004
 	AddrVPORTC = 0x0008
 
+	AddrRSTCTRL      = 0x0040
+	AddrRSTCTRLRSTFR = 0x0040
+	RSTFR_PORF       = 0x01
+	RSTFR_BORF       = 0x02
+	RSTFR_UPDIRF     = 0x20
+
 	AddrPORTA = 0x0400
 	AddrPORTB = 0x0420
 	AddrPORTC = 0x0440
@@ -67,6 +73,14 @@ const (
 
 	AddrSRAM = 0x3800
 	SRAMSize = 2048
+
+	// Fixed 4-byte Third-Generation UPDI mode mailbox at SRAM base 0x3800..0x3803.
+	AddrUPDIMailbox = 0x3800
+	AddrUPDIReqMode = 0x3800 // uint8: 0 = idle; 1..7 = requested octal mode (cleared by MCU)
+	AddrUPDICurMode = 0x3801 // uint8: 1..7 = active octal mode maintained by MCU
+	AddrUPDIMagic   = 0x3802 // uint8: 0xA5 ^ modTag
+	AddrUPDIModTag  = 0x3803 // uint8: Third-Gen module tag (1=VCO, 2=FILTER, ...)
+	UPDIMagicBase   = 0xA5
 
 	AddrFLASH     = 0x8000
 	FlashSize     = 16384 // 16 KiB
@@ -437,4 +451,154 @@ func (c *Client) ReadPushButton() (bool, error) {
 		return false, err
 	}
 	return (inVal & 0x01) == 0, nil
+}
+
+// MailboxState holds the 4-byte Third-Generation UPDI mode mailbox at 0x3800..0x3803.
+type MailboxState struct {
+	ReqMode uint8
+	CurMode uint8
+	Magic   uint8
+	ModTag  uint8
+}
+
+// ValidForTag reports whether the SRAM mailbox carries a valid signature for modTag.
+func (m MailboxState) ValidForTag(modTag uint8) bool {
+	return modTag != 0 && m.ModTag == modTag && m.Magic == (UPDIMagicBase^modTag)
+}
+
+// ValidAny reports whether the SRAM mailbox carries a valid signature for any non-zero module tag.
+func (m MailboxState) ValidAny() bool {
+	return m.ModTag != 0 && m.Magic == (UPDIMagicBase^m.ModTag) && m.CurMode >= 1 && m.CurMode <= 7
+}
+
+// ParseOctalMode parses an octal digit ("1".."7") or LED shorthand ("g", "y",
+// "yg", "r", "rg", "ry", "ryg") into an octal mode 1..7.
+func ParseOctalMode(spec string) (uint8, error) {
+	s := strings.ToLower(strings.TrimSpace(spec))
+	if len(s) == 1 && s[0] >= '1' && s[0] <= '7' {
+		return uint8(s[0] - '0'), nil
+	}
+	var m uint8
+	for _, ch := range s {
+		switch ch {
+		case 'r':
+			m |= 4
+		case 'y':
+			m |= 2
+		case 'g':
+			m |= 1
+		default:
+			return 0, fmt.Errorf("invalid mode %q (expected 1..7 or r/y/g combination)", spec)
+		}
+	}
+	if m < 1 || m > 7 {
+		return 0, fmt.Errorf("invalid mode %q (expected 1..7 or r/y/g combination)", spec)
+	}
+	return m, nil
+}
+
+// FormatLEDSpec converts an octal mode 1..7 (R=4, Y=2, G=1) into "g", "ry", etc.
+func FormatLEDSpec(mode uint8) string {
+	var b strings.Builder
+	if (mode & 4) != 0 {
+		b.WriteByte('r')
+	}
+	if (mode & 2) != 0 {
+		b.WriteByte('y')
+	}
+	if (mode & 1) != 0 {
+		b.WriteByte('g')
+	}
+	return b.String()
+}
+
+// ReadMailbox reads the 4-byte Third-Gen UPDI mailbox from SRAM 0x3800..0x3803.
+func (c *Client) ReadMailbox() (MailboxState, error) {
+	raw, err := c.ReadBytes(AddrUPDIMailbox, 4)
+	if err != nil {
+		return MailboxState{}, fmt.Errorf("read UPDI mailbox @0x3800: %w", err)
+	}
+	return MailboxState{
+		ReqMode: raw[0],
+		CurMode: raw[1],
+		Magic:   raw[2],
+		ModTag:  raw[3],
+	}, nil
+}
+
+// SeedMailboxInNVMProg writes a desired initial octal mode (1..7) and module
+// signature into SRAM 0x3800..0x3803 while in NVMProg mode (clearing sticky
+// PORF/BORF flags first) so the newly flashed or reset module boots straight
+// into mode.
+func (c *Client) SeedMailboxInNVMProg(mode uint8, modTag uint8) error {
+	if mode < 1 || mode > 7 {
+		return fmt.Errorf("octal mode %d out of range 1..7", mode)
+	}
+	_ = c.STS8(AddrRSTCTRLRSTFR, RSTFR_PORF|RSTFR_BORF)
+	payload := []byte{
+		mode,
+		mode,
+		UPDIMagicBase ^ modTag,
+		modTag,
+	}
+	return c.WriteBytes(AddrUPDIMailbox, payload)
+}
+
+// SwitchThirdGenMode writes octal mode (1..7) to the well-known UPDI variable
+// at 0x3800 (`g_updi_mailbox.req_mode`) without touching Flash:
+//   1. First attempts a zero-reset live UPDI bus poke while the CPU continues
+//      running at 20 MHz, verifying that the 32 kHz loop consumes `req_mode`
+//      back to 0 and updates `cur_mode == mode`.
+//   2. If the target bus is gated until NVMProg unlock, falls back seamlessly
+//      to seeding 0x3800..0x3803 in NVMProg and releasing reset.
+func (c *Client) SwitchThirdGenMode(mode uint8, modTag uint8) (liveNoReset bool, err error) {
+	if mode < 1 || mode > 7 {
+		return false, fmt.Errorf("octal mode %d out of range 1..7", mode)
+	}
+	if _, err := c.InitSession(); err != nil {
+		return false, err
+	}
+
+	// Fast path: live UPDI bus poke with zero CPU reset.
+	if st, stErr := c.LDCS(ASI_SYS_STATUS); stErr == nil && (st&SYS_STATUS_LOCKSTATUS) == 0 {
+		if mb, rErr := c.ReadMailbox(); rErr == nil {
+			if (modTag != 0 && mb.ValidForTag(modTag)) || (modTag == 0 && mb.ValidAny()) {
+				if wErr := c.STS8(AddrUPDIReqMode, mode); wErr == nil {
+					time.Sleep(2 * time.Millisecond)
+					if mb2, rErr2 := c.ReadMailbox(); rErr2 == nil && mb2.ReqMode == 0 && mb2.CurMode == mode {
+						_ = c.STCS(CS_CTRLB, (1<<CTRLB_UPDIDIS_BIT)|(1<<CTRLB_CCDETDIS_BIT))
+						return true, nil
+					}
+				}
+			}
+		}
+	}
+
+	// Fallback path: unlock system bus via NVMProg, seed mailbox, release reset.
+	if _, err := c.InitSession(); err != nil {
+		return false, err
+	}
+	if err := c.EnterNVMProg(); err != nil {
+		return false, err
+	}
+	effTag := modTag
+	if effTag == 0 {
+		if mb, rErr := c.ReadMailbox(); rErr == nil && mb.ValidAny() {
+			effTag = mb.ModTag
+		}
+	}
+	var seedErr error
+	if effTag != 0 {
+		seedErr = c.SeedMailboxInNVMProg(mode, effTag)
+	} else {
+		seedErr = c.STS8(AddrUPDIReqMode, mode)
+	}
+	leaveErr := c.LeaveNVMProg()
+	if seedErr != nil {
+		return false, seedErr
+	}
+	if leaveErr != nil {
+		return false, leaveErr
+	}
+	return false, nil
 }

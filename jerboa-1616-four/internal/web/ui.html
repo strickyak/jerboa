@@ -688,9 +688,29 @@
       );
     }
 
+    function parseSelectionValue(val) {
+      if (!val) return { firmwareId: "", mode: 0 };
+      const idx = val.indexOf("#");
+      if (idx < 0) return { firmwareId: val, mode: 0 };
+      return {
+        firmwareId: val.slice(0, idx),
+        mode: parseInt(val.slice(idx + 1), 10) || 0
+      };
+    }
+
+    function formatSelectionValue(fwId, mode) {
+      if (!fwId) return "";
+      const e = state.catalogById[fwId];
+      if (e && e.generation === 3) {
+        const m = mode || e.defaultMode || 1;
+        return `${fwId}#${m}`;
+      }
+      return fwId;
+    }
+
     function defaultSelectionForSlot(slot) {
       if (slot.detectedFirmwareId && state.catalogById[slot.detectedFirmwareId]) {
-        return slot.detectedFirmwareId;
+        return formatSelectionValue(slot.detectedFirmwareId, slot.detectedMode);
       }
       return "";
     }
@@ -698,7 +718,7 @@
     function isSlotDirty(port, slot) {
       const sel = (state.selected[port] && state.selected[port][slot.target]) || "";
       if (!sel) return false;
-      return sel !== (slot.detectedFirmwareId || "");
+      return sel !== defaultSelectionForSlot(slot);
     }
 
     function dirtyAssignmentsForBoard(board) {
@@ -706,10 +726,10 @@
       for (const slot of board.targets) {
         if (slot.error) continue;
         if (isSlotDirty(board.port, slot)) {
-          out.push({
-            target: slot.target,
-            firmwareId: state.selected[board.port][slot.target]
-          });
+          const parsed = parseSelectionValue(state.selected[board.port][slot.target]);
+          const item = { target: slot.target, firmwareId: parsed.firmwareId };
+          if (parsed.mode > 0) item.mode = parsed.mode;
+          out.push(item);
         }
       }
       return out;
@@ -838,8 +858,12 @@
               setSlotFeedback(port, r.target, "err", `Failed: ${r.error}`);
               logMsg(`${port} [${r.target}] ERROR: ${r.error}`, "err");
             } else {
-              setSlotFeedback(port, r.target, "ok", `Verified ${r.bytes} B in ${r.durationMs} ms`);
-              logMsg(`${port} [${r.target}] Flashed & verified ${r.firmwareId} (${r.bytes} B) in ${r.durationMs} ms`, "ok");
+              const modeDesc = r.mode ? ` mode ${r.modeLabel} [${r.ledSpec}]` : "";
+              const verb = r.modeOnly
+                ? `Switched${modeDesc} via UPDI in ${r.durationMs} ms`
+                : `Verified ${r.bytes} B${modeDesc} in ${r.durationMs} ms`;
+              setSlotFeedback(port, r.target, "ok", verb);
+              logMsg(`${port} [${r.target}] ${r.firmwareId}${modeDesc} — ${verb}`, "ok");
               if (board) {
                 const slot = board.targets.find(s => s.target === r.target);
                 if (slot) {
@@ -847,8 +871,11 @@
                   slot.detectedFirmwareId = r.firmwareId;
                   slot.detectedShortTitle = r.firmwareShortTitle || slot.detectedShortTitle;
                   slot.detectedTitle = r.firmwareTitle;
+                  slot.detectedMode = r.mode || 0;
+                  slot.detectedModeLabel = r.modeLabel || "";
+                  slot.detectedLedSpec = r.ledSpec || "";
                   slot.error = "";
-                  state.selected[port][r.target] = r.firmwareId;
+                  state.selected[port][r.target] = formatSelectionValue(r.firmwareId, r.mode);
                 }
               }
             }
@@ -866,9 +893,12 @@
     }
 
     function flashSingleSlot(port, target) {
-      const fwId = (state.selected[port] && state.selected[port][target]) || "";
-      if (!fwId) return;
-      programBoardAssignments(port, [{ target, firmwareId: fwId }]);
+      const selVal = (state.selected[port] && state.selected[port][target]) || "";
+      if (!selVal) return;
+      const parsed = parseSelectionValue(selVal);
+      const item = { target, firmwareId: parsed.firmwareId };
+      if (parsed.mode > 0) item.mode = parsed.mode;
+      programBoardAssignments(port, [item]);
     }
 
     function programChangedOnBoard(port) {
@@ -884,9 +914,12 @@
       const all = [];
       for (const slot of board.targets) {
         if (slot.error) continue;
-        const fwId = (state.selected[port] && state.selected[port][slot.target]) || "";
-        if (fwId) {
-          all.push({ target: slot.target, firmwareId: fwId });
+        const selVal = (state.selected[port] && state.selected[port][slot.target]) || "";
+        if (selVal) {
+          const parsed = parseSelectionValue(selVal);
+          const item = { target: slot.target, firmwareId: parsed.firmwareId };
+          if (parsed.mode > 0) item.mode = parsed.mode;
+          all.push(item);
         }
       }
       programBoardAssignments(port, all);
@@ -980,8 +1013,16 @@
       for (const [cat, items] of groups.entries()) {
         html += `<optgroup label="${escapeHtml(cat)}">`;
         for (const e of items) {
-          const sel = e.id === selectedId ? " selected" : "";
-          html += `<option value="${escapeHtml(e.id)}"${sel}>${escapeHtml(e.title)} [${formatKB(e.flashBytes)}]</option>`;
+          if (e.generation === 3 && Array.isArray(e.modes) && e.modes.length) {
+            for (const m of e.modes) {
+              const val = `${e.id}#${m.octal}`;
+              const sel = val === selectedId ? " selected" : "";
+              html += `<option value="${escapeHtml(val)}"${sel}>${escapeHtml(e.shortTitle)} · ${escapeHtml(m.label)} [${escapeHtml(m.ledSpec)}] — ${escapeHtml(m.title)} [${formatKB(e.flashBytes)}]</option>`;
+            }
+          } else {
+            const sel = e.id === selectedId ? " selected" : "";
+            html += `<option value="${escapeHtml(e.id)}"${sel}>${escapeHtml(e.title)} [${formatKB(e.flashBytes)}]</option>`;
+          }
         }
         html += `</optgroup>`;
       }
@@ -991,9 +1032,13 @@
     function renderSlotCard(board, slot) {
       const port = board.port;
       const busy = !!state.busyPorts[port];
-      const selId = (state.selected[port] && state.selected[port][slot.target]) || "";
+      const selVal = (state.selected[port] && state.selected[port][slot.target]) || "";
+      const parsedSel = parseSelectionValue(selVal);
       const dirty = isSlotDirty(port, slot);
-      const entry = selId ? state.catalogById[selId] : null;
+      const entry = parsedSel.firmwareId ? state.catalogById[parsedSel.firmwareId] : null;
+      const selModeSpec = (entry && entry.generation === 3)
+        ? (entry.modes || []).find(m => m.octal === parsedSel.mode)
+        : null;
       const fb = (state.feedback[port] && state.feedback[port][slot.target]) || null;
       const isDisplay = slot.target === "D";
 
@@ -1003,7 +1048,8 @@
       } else if (slot.flashBlank) {
         statusBadge = `<span class="badge blank-fw">On Chip: Blank</span>`;
       } else if (slot.detectedFirmwareId) {
-        statusBadge = `<span class="badge active-fw" title="${escapeHtml(slot.detectedTitle)}">On Chip: ${escapeHtml(slot.detectedFirmwareId)}</span>`;
+        const modeTag = slot.detectedModeLabel ? ` · ${slot.detectedModeLabel} [${slot.detectedLedSpec}]` : "";
+        statusBadge = `<span class="badge active-fw" title="${escapeHtml(slot.detectedTitle)}">On Chip: ${escapeHtml(slot.detectedFirmwareId + modeTag)}</span>`;
       } else {
         statusBadge = `<span class="badge">On Chip: Custom</span>`;
       }
@@ -1039,19 +1085,19 @@
           <div class="slot-picker-row">
             <select class="fw-select" ${busy || slot.error ? "disabled" : ""}
               onchange='onSelectFirmware(${JSON.stringify(port)}, ${JSON.stringify(slot.target)}, this.value)'>
-              ${renderSelectOptions(slot.target, selId, slot)}
+              ${renderSelectOptions(slot.target, selVal, slot)}
             </select>
-            <button type="button" class="${flashBtnClass}" ${busy || slot.error || !selId ? "disabled" : ""}
+            <button type="button" class="${flashBtnClass}" ${busy || slot.error || !selVal ? "disabled" : ""}
               onclick='flashSingleSlot(${JSON.stringify(port)}, ${JSON.stringify(slot.target)})'>
               ${escapeHtml(flashLabel)}
             </button>
           </div>
 
           ${entry ? `
-            <div class="fw-summary">${escapeHtml(entry.summary)}</div>
+            <div class="fw-summary">${escapeHtml(selModeSpec ? `${selModeSpec.title} — ${selModeSpec.summary}` : entry.summary)}</div>
             <div class="fw-meta-line">
               <span>Binary: <code>${escapeHtml(entry.id)}</code> (${entry.flashBytes} B / 16384 B)</span>
-              <span>${entry.singleMode ? (isDisplay || entry.id === "single/idle.hex" ? "Single-purpose" : "Single-purpose (Green LED)") : "Multi-mode (PUSH + RYG)"}</span>
+              <span>${entry.generation === 3 ? `Third-Gen (Octal ${selModeSpec ? selModeSpec.octal : entry.defaultMode} [${selModeSpec ? selModeSpec.ledSpec : ""}], UPDI@0x3800)` : (entry.singleMode ? (isDisplay || entry.id === "single/idle.hex" ? "Single-purpose" : "Gen 2 (Green LED)") : "Gen 1 Bundle (PUSH + RYG)")}</span>
             </div>
             ${renderPinCheatsheet(entry)}
           ` : ""}

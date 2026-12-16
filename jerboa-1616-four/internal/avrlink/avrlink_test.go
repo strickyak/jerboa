@@ -2,8 +2,10 @@ package avrlink
 
 import (
 	"bytes"
+	"debug/elf"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/strickyak/jerboa2-attiny1616-mod-synth/jerboa-1616-four/internal/updi"
@@ -52,6 +54,7 @@ func TestFirmwareHexIntegrity(t *testing.T) {
 		{".build/single/tritone_ch1.o", "single/tritone_ch1.hex"},
 		{".build/single/tritone_ch2.o", "single/tritone_ch2.hex"},
 		{".build/single/robots_t.o", "single/robots_t.hex"},
+		{".build/third/vco.o", "third/vco.hex"},
 	}
 
 	for _, tc := range cases {
@@ -94,6 +97,35 @@ func TestFirmwareHexIntegrity(t *testing.T) {
 				if b >= 0xFE {
 					t.Fatalf("robots_t.hex: .rodata[%d] = 0x%02X collides with BEGIN(0xFE)/END(0xFF)", i, b)
 				}
+			}
+		}
+		// Verify every Third-Generation module reserves g_updi_mailbox (4 bytes) at exact SRAM base 0x3800.
+		if strings.HasPrefix(tc.hexRel, "third/") {
+			if stats.MailboxBytes != 4 {
+				t.Fatalf("%s: MailboxBytes = %d, want 4", tc.hexRel, stats.MailboxBytes)
+			}
+			ef, err := elf.Open(objPath)
+			if err != nil {
+				t.Fatalf("elf.Open(%s): %v", objPath, err)
+			}
+			syms, err := ef.Symbols()
+			ef.Close()
+			if err != nil {
+				t.Fatalf("ef.Symbols(%s): %v", objPath, err)
+			}
+			foundMailbox := false
+			for _, sym := range syms {
+				if sym.Name == "g_updi_mailbox" {
+					sec := ef.Sections[sym.Section]
+					if sec.Name != ".updi_mailbox" || sym.Value != 0 {
+						t.Fatalf("%s: g_updi_mailbox in section %q+0x%X, want .updi_mailbox+0x0",
+							tc.hexRel, sec.Name, sym.Value)
+					}
+					foundMailbox = true
+				}
+			}
+			if !foundMailbox {
+				t.Fatalf("%s: missing global symbol g_updi_mailbox", tc.hexRel)
 			}
 		}
 	}

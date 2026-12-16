@@ -41,6 +41,9 @@ type TargetStatus struct {
 	DetectedFirmwareID string     `json:"detectedFirmwareId"` // "" if blank or unknown custom image
 	DetectedShortTitle string     `json:"detectedShortTitle,omitempty"`
 	DetectedTitle      string     `json:"detectedTitle"`
+	DetectedMode       uint8      `json:"detectedMode,omitempty"`      // Active octal mode 1..7 for Third-Gen modules
+	DetectedModeLabel  string     `json:"detectedModeLabel,omitempty"` // Short mode label, e.g. "TRI", "LFO_SIN"
+	DetectedLEDSpec    string     `json:"detectedLedSpec,omitempty"`   // "g", "y", "rg", "ry", ...
 	Error              string     `json:"error,omitempty"`
 }
 
@@ -69,10 +72,12 @@ type BoardsResponse struct {
 	SkippedPorts []SkippedPort `json:"skippedPorts,omitempty"`
 }
 
-// ProgramAssignment specifies one target MCU and the catalog firmware ID to flash.
+// ProgramAssignment specifies one target MCU, the catalog firmware ID, and an
+// optional Third-Generation octal mode (1..7).
 type ProgramAssignment struct {
 	Target     string `json:"target"`
 	FirmwareID string `json:"firmwareId"`
+	Mode       uint8  `json:"mode,omitempty"`
 }
 
 // ProgramRequest is sent to POST /api/program.
@@ -81,17 +86,21 @@ type ProgramRequest struct {
 	Assignments []ProgramAssignment `json:"assignments"`
 }
 
-// ProgramTargetResult summarizes the outcome of flashing one ATtiny1616 target.
+// ProgramTargetResult summarizes the outcome of flashing or fast-mode-switching one ATtiny1616 target.
 type ProgramTargetResult struct {
 	Target             string `json:"target"`
 	FirmwareID         string `json:"firmwareId"`
 	FirmwareShortTitle string `json:"firmwareShortTitle"`
 	FirmwareTitle      string `json:"firmwareTitle"`
-	Bytes         int    `json:"bytes"`
-	DurationMs    int64  `json:"durationMs"`
-	Verified      bool   `json:"verified"`
-	SerialHex     string `json:"serialHex,omitempty"`
-	Error         string `json:"error,omitempty"`
+	Mode               uint8  `json:"mode,omitempty"`
+	ModeLabel          string `json:"modeLabel,omitempty"`
+	LEDSpec            string `json:"ledSpec,omitempty"`
+	ModeOnly           bool   `json:"modeOnly,omitempty"`
+	Bytes              int    `json:"bytes"`
+	DurationMs         int64  `json:"durationMs"`
+	Verified           bool   `json:"verified"`
+	SerialHex          string `json:"serialHex,omitempty"`
+	Error              string `json:"error,omitempty"`
 }
 
 // ProgramResponse is returned by POST /api/program.
@@ -118,9 +127,9 @@ type IdentifyResponse struct {
 // HardwareDriver abstracts USB SerialUPDI board operations so HTTP handlers can
 // be unit-tested deterministically without physical serial devices.
 type HardwareDriver interface {
-	DiscoverPorts(pinnedPort string) [] DiscoveredPort
+	DiscoverPorts(pinnedPort string) []DiscoveredPort
 	ScanBoard(dp DiscoveredPort, baud uint, cat *Catalog) (BoardStatus, error)
-	ProgramTargets(portPath string, baud uint, items []ResolvedProgramItem) ([]ProgramTargetResult, error)
+	ProgramTargets(portPath string, baud uint, cat *Catalog, items []ResolvedProgramItem) ([]ProgramTargetResult, error)
 	IdentifyLEDs(portPath string, baud uint, targets []mux.Target) error
 }
 
@@ -130,10 +139,11 @@ type DiscoveredPort struct {
 	AliasPort string
 }
 
-// ResolvedProgramItem holds a validated firmware payload ready to flash.
+// ResolvedProgramItem holds a validated firmware payload (and optional Third-Gen octal mode) ready to apply.
 type ResolvedProgramItem struct {
 	Target     mux.Target
 	Entry      *FirmwareEntry
+	Mode       uint8 // 1..7 for Generation == 3, 0 otherwise
 	BaseOffset uint16
 	Image      []byte
 }
@@ -341,6 +351,7 @@ func (s *Server) handleBoards(w http.ResponseWriter, r *http.Request) {
 			if ts.DetectedShortTitle == "" {
 				ts.DetectedShortTitle = shortTitleForTarget(s.cat, *ts)
 			}
+			populateThirdGenModeFields(s.cat, ts)
 		}
 		resp.Boards = append(resp.Boards, o.board)
 	}
@@ -418,9 +429,27 @@ func (s *Server) handleProgram(w http.ResponseWriter, r *http.Request) {
 				fmt.Sprintf("firmware %q (%s) is not compatible with target %s", entry.ID, entry.Role, tgt))
 			return
 		}
+		var resolvedMode uint8
+		if entry.Generation == 3 {
+			resolvedMode = a.Mode
+			if resolvedMode == 0 {
+				resolvedMode = entry.DefaultMode
+			}
+			if _, ok := entry.ModeByOctal(resolvedMode); !ok {
+				writeJSONError(w, http.StatusBadRequest,
+					fmt.Sprintf("firmware %q does not support octal mode %d", entry.ID, resolvedMode))
+				return
+			}
+		} else if a.Mode != 0 {
+			writeJSONError(w, http.StatusBadRequest,
+				fmt.Sprintf("firmware %q (generation %d) does not support UPDI mode selection", entry.ID, entry.Generation))
+			return
+		}
+
 		items = append(items, ResolvedProgramItem{
 			Target:     tgt,
 			Entry:      entry,
+			Mode:       resolvedMode,
 			BaseOffset: baseOff,
 			Image:      img,
 		})
@@ -430,7 +459,7 @@ func (s *Server) handleProgram(w http.ResponseWriter, r *http.Request) {
 	mu := s.portMutex(canonPort)
 	mu.Lock()
 	start := time.Now()
-	results, err := s.driver.ProgramTargets(canonPort, s.cfg.Baud, items)
+	results, err := s.driver.ProgramTargets(canonPort, s.cfg.Baud, s.cat, items)
 	totalMs := time.Since(start).Milliseconds()
 	mu.Unlock()
 
@@ -446,8 +475,16 @@ func (s *Server) handleProgram(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, res := range results {
-		s.logger.Printf("programmed %s [%s] <- %s (%d B, verified=%v) in %dms",
-			canonPort, res.Target, res.FirmwareID, res.Bytes, res.Verified, res.DurationMs)
+		if res.ModeOnly {
+			s.logger.Printf("mode-switched %s [%s] -> %s mode %d (%s [%s]) via UPDI@0x3800 in %dms",
+				canonPort, res.Target, res.FirmwareID, res.Mode, res.ModeLabel, res.LEDSpec, res.DurationMs)
+		} else if res.Mode != 0 {
+			s.logger.Printf("programmed %s [%s] <- %s mode %d (%s [%s], %d B, verified=%v) in %dms",
+				canonPort, res.Target, res.FirmwareID, res.Mode, res.ModeLabel, res.LEDSpec, res.Bytes, res.Verified, res.DurationMs)
+		} else {
+			s.logger.Printf("programmed %s [%s] <- %s (%d B, verified=%v) in %dms",
+				canonPort, res.Target, res.FirmwareID, res.Bytes, res.Verified, res.DurationMs)
+		}
 	}
 
 	writeJSON(w, http.StatusOK, ProgramResponse{
@@ -695,6 +732,17 @@ func inspectAndFingerprintTarget(client *updi.Client, cat *Catalog, ts *TargetSt
 	} else if fwID != "" {
 		if entry, ok := cat.Lookup(fwID); ok {
 			ts.DetectedTitle = entry.Title
+			if entry.Generation == 3 {
+				activeMode := entry.DefaultMode
+				if mb, mbErr := client.ReadMailbox(); mbErr == nil && mb.ValidForTag(entry.ModuleTag) {
+					if _, ok := entry.ModeByOctal(mb.ReqMode); ok {
+						activeMode = mb.ReqMode
+					} else if _, ok := entry.ModeByOctal(mb.CurMode); ok {
+						activeMode = mb.CurMode
+					}
+				}
+				ts.DetectedMode = activeMode
+			}
 		} else {
 			ts.DetectedTitle = fwID
 		}
@@ -702,12 +750,14 @@ func inspectAndFingerprintTarget(client *updi.Client, cat *Catalog, ts *TargetSt
 		ts.DetectedTitle = "Custom / Unknown Firmware"
 	}
 	ts.DetectedShortTitle = shortTitleForTarget(cat, *ts)
+	populateThirdGenModeFields(cat, ts)
 	return nil
 }
 
-// ProgramTargets flashes and verifies only the specified targets on portPath,
-// leaving all other MCUs on the board completely undisturbed and running.
-func (d *SerialUPDIDriver) ProgramTargets(portPath string, baud uint, items []ResolvedProgramItem) ([]ProgramTargetResult, error) {
+// ProgramTargets flashes and verifies (or fast-switches Third-Gen mode via UPDI
+// mailbox @ 0x3800 when the target already holds that Third-Gen binary) only
+// the specified targets on portPath, leaving all other MCUs undisturbed.
+func (d *SerialUPDIDriver) ProgramTargets(portPath string, baud uint, cat *Catalog, items []ResolvedProgramItem) ([]ProgramTargetResult, error) {
 	opts := updi.DefaultSerialOptions(portPath, baud)
 	port, err := serial.Open(opts)
 	if err != nil {
@@ -728,10 +778,17 @@ func (d *SerialUPDIDriver) ProgramTargets(portPath string, baud uint, items []Re
 			FirmwareID:         item.Entry.ID,
 			FirmwareShortTitle: item.Entry.ShortTitle,
 			FirmwareTitle:      item.Entry.Title,
+			Mode:               item.Mode,
 			Bytes:              len(item.Image),
 		}
+		if item.Mode != 0 {
+			if ms, ok := item.Entry.ModeByOctal(item.Mode); ok {
+				res.ModeLabel = ms.Label
+				res.LEDSpec = ms.LEDSpec
+			}
+		}
 
-		err := programSingleTarget(sel, client, item, &res)
+		err := programSingleTarget(sel, client, cat, item, &res)
 		res.DurationMs = time.Since(tStart).Milliseconds()
 		if err != nil {
 			res.Error = err.Error()
@@ -743,10 +800,40 @@ func (d *SerialUPDIDriver) ProgramTargets(portPath string, baud uint, items []Re
 	return results, nil
 }
 
-func programSingleTarget(sel *mux.Selector, client *updi.Client, item ResolvedProgramItem, res *ProgramTargetResult) error {
+func programSingleTarget(sel *mux.Selector, client *updi.Client, cat *Catalog, item ResolvedProgramItem, res *ProgramTargetResult) error {
 	if err := sel.Select(item.Target); err != nil {
 		return fmt.Errorf("mux select: %w", err)
 	}
+
+	// Fast path 1: Zero-reset live UPDI poke @ 0x3800 if the target is already
+	// running this exact Third-Generation module!
+	if item.Entry.Generation == 3 && item.Mode != 0 {
+		if _, err := client.InitSession(); err == nil {
+			if st, stErr := client.LDCS(updi.ASI_SYS_STATUS); stErr == nil && (st&updi.SYS_STATUS_LOCKSTATUS) == 0 {
+				if mb, rErr := client.ReadMailbox(); rErr == nil && mb.ValidForTag(item.Entry.ModuleTag) {
+					// Also spot-check 32 bytes of .text in mapped Flash (0x8040..0x805F) to guarantee binary identity.
+					const spotOff = 64
+					const spotLen = 32
+					if len(item.Entry.paddedImg) >= spotOff+spotLen {
+						if spot, sErr := client.ReadBytes(updi.AddrFLASH+spotOff, spotLen); sErr == nil &&
+							strings.EqualFold(hex.EncodeToString(spot), hex.EncodeToString(item.Entry.paddedImg[spotOff:spotOff+spotLen])) {
+							if wErr := client.STS8(updi.AddrUPDIReqMode, item.Mode); wErr == nil {
+								time.Sleep(2 * time.Millisecond)
+								if mb2, rErr2 := client.ReadMailbox(); rErr2 == nil && mb2.ReqMode == 0 && mb2.CurMode == item.Mode {
+									_ = client.STCS(updi.CS_CTRLB, (1<<updi.CTRLB_UPDIDIS_BIT)|(1<<updi.CTRLB_CCDETDIS_BIT))
+									res.ModeOnly = true
+									res.Bytes = 0
+									res.Verified = true
+									return nil
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
 	if _, err := client.InitSession(); err != nil {
 		return fmt.Errorf("init UPDI: %w", err)
 	}
@@ -767,10 +854,41 @@ func programSingleTarget(sel *mux.Selector, client *updi.Client, item ResolvedPr
 	}
 	res.SerialHex = strings.ToUpper(hex.EncodeToString(sigrow[3:13]))
 
+	// Fast path 2: Already inside NVMProg — if Flash already matches this Third-Gen
+	// binary, skip WriteFlash completely and just seed 0x3800..0x3803!
+	if item.Entry.Generation == 3 && item.Mode != 0 && cat != nil {
+		if head, hErr := client.ReadBytes(updi.AddrFLASH, FlashSampleHeadBytes); hErr == nil {
+			curID, blank := cat.MatchFlashSample(head, func(tailOff uint16, length int) ([]byte, error) {
+				return client.ReadBytes(updi.AddrFLASH+tailOff, length)
+			})
+			if !blank && curID == item.Entry.ID {
+				seedErr := client.SeedMailboxInNVMProg(item.Mode, item.Entry.ModuleTag)
+				leaveErr := client.LeaveNVMProg()
+				if seedErr != nil {
+					return fmt.Errorf("seed UPDI mode mailbox: %w", seedErr)
+				}
+				if leaveErr != nil {
+					return fmt.Errorf("leave NVMProg: %w", leaveErr)
+				}
+				res.ModeOnly = true
+				res.Bytes = 0
+				res.Verified = true
+				return nil
+			}
+		}
+	}
+
 	writeErr := client.WriteFlash(item.BaseOffset, item.Image, true)
+	var seedErr error
+	if writeErr == nil && item.Entry.Generation == 3 && item.Mode != 0 {
+		seedErr = client.SeedMailboxInNVMProg(item.Mode, item.Entry.ModuleTag)
+	}
 	leaveErr := client.LeaveNVMProg()
 	if writeErr != nil {
 		return fmt.Errorf("write/verify flash: %w", writeErr)
+	}
+	if seedErr != nil {
+		return fmt.Errorf("seed UPDI mode mailbox: %w", seedErr)
 	}
 	if leaveErr != nil {
 		return fmt.Errorf("leave NVMProg: %w", leaveErr)
@@ -917,6 +1035,27 @@ func shortTitleForTarget(cat *Catalog, ts TargetStatus) string {
 		return ts.DetectedFirmwareID
 	}
 	return "Custom"
+}
+
+func populateThirdGenModeFields(cat *Catalog, ts *TargetStatus) {
+	if cat == nil || ts == nil || ts.DetectedFirmwareID == "" {
+		return
+	}
+	entry, ok := cat.Lookup(ts.DetectedFirmwareID)
+	if !ok || entry.Generation != 3 {
+		return
+	}
+	if ts.DetectedMode == 0 {
+		ts.DetectedMode = entry.DefaultMode
+	}
+	if ms, ok := entry.ModeByOctal(ts.DetectedMode); ok {
+		if ts.DetectedModeLabel == "" {
+			ts.DetectedModeLabel = ms.Label
+		}
+		if ts.DetectedLEDSpec == "" {
+			ts.DetectedLEDSpec = ms.LEDSpec
+		}
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

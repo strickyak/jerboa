@@ -59,8 +59,8 @@
       // Hovered interactive item from hitRegions
       hovered: null,
 
-      // Flash queue jobs:
-      // { id, port, target, firmwareId, shortTitle, status: 'queued'|'flashing' }
+      // Flash / mode-switch queue jobs:
+      // { id, port, target, firmwareId, mode, shortTitle, status: 'queued'|'flashing' }
       queue: [],
       nextJobId: 1,
       drainingPorts: {},
@@ -69,8 +69,9 @@
       // key `${port}::${target}` -> { kind: 'ok'|'err', text: string, until: timestamp }
       recentStatus: {},
 
-      // Wide bottom info line text
-      lastActivity: ""
+      // Fallback message for the wide bottom info line when no module/mode is selected or hovered
+      lastActivity: "",
+      lastActivityUntil: 0
     };
 
     let hitRegions = [];
@@ -129,6 +130,29 @@
       return str.slice(0, lo) + ell;
     }
 
+    // Draws 3 physical R, Y, G LED dots representing an octal mode 1..7 (R=4, Y=2, G=1) or 0 (all off).
+    function drawOctalRYGDots(rightX, centerY, octalMode, radius = 3.8, spacing = 11) {
+      const rOn = (octalMode & 4) !== 0;
+      const yOn = (octalMode & 2) !== 0;
+      const gOn = (octalMode & 1) !== 0;
+      const dots = [
+        { on: rOn, fill: "#ff5c57", stroke: "#ff8580", offFill: "#251a1d", offStroke: "#3c292e" },
+        { on: yOn, fill: "#f4bf4f", stroke: "#ffd97d", offFill: "#262319", offStroke: "#3e3826" },
+        { on: gOn, fill: "#3fb950", stroke: "#7ee787", offFill: "#19261e", offStroke: "#283e30" }
+      ];
+      const startX = rightX - spacing * 2;
+      dots.forEach((d, idx) => {
+        const cx = startX + idx * spacing;
+        ctx.beginPath();
+        ctx.arc(cx, centerY, radius, 0, Math.PI * 2);
+        ctx.fillStyle = d.on ? d.fill : d.offFill;
+        ctx.fill();
+        ctx.strokeStyle = d.on ? d.stroke : d.offStroke;
+        ctx.lineWidth = d.on ? 1.1 : 0.9;
+        ctx.stroke();
+      });
+    }
+
     function extractDSerial(board) {
       if (board.dSerialHex) return String(board.dSerialHex).toUpperCase();
       if (Array.isArray(board.targets)) {
@@ -151,49 +175,91 @@
       });
     }
 
-    function shortNameForSlot(slot) {
-      if (!slot) return "—";
-      if (slot.error) return "UPDI Error";
-      if (slot.flashBlank) return "Blank";
-      if (slot.detectedShortTitle) return slot.detectedShortTitle;
-      if (slot.detectedFirmwareId && state.catalogById[slot.detectedFirmwareId]) {
-        return state.catalogById[slot.detectedFirmwareId].shortTitle || slot.detectedFirmwareId;
-      }
-      if (slot.detectedFirmwareId) return slot.detectedFirmwareId;
-      return "Custom";
+    function findModeSpec(entry, octal) {
+      if (!entry || !Array.isArray(entry.modes)) return null;
+      return entry.modes.find(m => m.octal === octal) || null;
     }
 
-    function candidatesForTarget(targetName) {
-      const isDisplay = targetName === "D";
-      return state.catalog.filter(e =>
-        e.role === "any" || (isDisplay ? e.role === "display" : e.role === "voice")
-      );
+    function resolveSlotPresentation(slot) {
+      if (!slot) return { topTag: "", mainLabel: "—", subLabel: "", octal: 0, entry: null, modeSpec: null };
+      if (slot.error) return { topTag: "", mainLabel: "UPDI Error", subLabel: "", octal: 0, entry: null, modeSpec: null };
+      if (slot.flashBlank) return { topTag: "", mainLabel: "Blank", subLabel: "", octal: 0, entry: null, modeSpec: null };
+
+      const entry = slot.detectedFirmwareId ? state.catalogById[slot.detectedFirmwareId] : null;
+      if (entry && entry.generation === 3) {
+        const oct = slot.detectedMode || entry.defaultMode || 1;
+        const ms = findModeSpec(entry, oct);
+        return {
+          topTag: entry.shortTitle || entry.id,
+          mainLabel: (ms && ms.label) || slot.detectedModeLabel || `MODE ${oct}`,
+          subLabel: (ms && ms.ledSpec) ? `[${ms.ledSpec}]` : "",
+          octal: oct,
+          entry,
+          modeSpec: ms
+        };
+      }
+
+      if (entry) {
+        const isIdle = entry.id === "single/idle.hex";
+        return {
+          topTag: isIdle ? "" : (entry.generation === 2 ? "GEN 2" : (entry.role === "display" ? "" : "GEN 1")),
+          mainLabel: entry.shortTitle || entry.id,
+          subLabel: isIdle ? "" : entry.id,
+          octal: (!isIdle && slot.target !== "D" && entry.singleMode) ? 1 : 0,
+          entry,
+          modeSpec: null
+        };
+      }
+
+      return {
+        topTag: "",
+        mainLabel: slot.detectedShortTitle || slot.detectedFirmwareId || "Custom",
+        subLabel: slot.detectedFirmwareId || "",
+        octal: 0,
+        entry: null,
+        modeSpec: null
+      };
     }
 
-    function groupVoiceCandidates(entries) {
-      const buckets = [
-        { title: "OSCILLATORS & LFOS", match: e => e.category.startsWith("Oscillators"), items: [] },
-        { title: "FILTERS, VCAS & FX", match: e => e.category.startsWith("Filters"), items: [] },
-        { title: "ENVELOPES & CV", match: e => e.category.startsWith("Envelopes"), items: [] },
-        { title: "QUANTIZERS & ARPS", match: e => e.category.startsWith("Pitch"), items: [] },
-        { title: "SEQUENCERS & TRITONE", match: e => e.category.startsWith("Sequencers") || e.role === "any", items: [] },
-        { title: "MULTI-MODE BUNDLES", match: e => !e.singleMode, items: [] }
-      ];
-      const leftovers = [];
-      for (const e of entries) {
-        const b = buckets.find(bk => bk.match(e));
-        if (b) b.items.push(e);
-        else leftovers.push(e);
-      }
-      if (leftovers.length) {
-        buckets.push({ title: "OTHER", items: leftovers });
-      }
-      for (const b of buckets) {
-        if (b.title.startsWith("SEQUENCERS")) {
-          b.items.sort((a, c) => (a.role === "any" ? 1 : 0) - (c.role === "any" ? 1 : 0));
+    function displayCandidates() {
+      return state.catalog.filter(e => e.role === "display" || e.role === "any");
+    }
+
+    // Third-Generation standard voice groups:
+    // Each Third-Gen voice module (`generation === 3`) forms a group with its short-label modes,
+    // followed by Standby (`IDLE`).
+    function thirdGenVoiceGroups() {
+      const groups = [];
+      for (const e of state.catalog) {
+        if (e.generation === 3 && (e.role === "voice" || e.role === "any") && Array.isArray(e.modes) && e.modes.length) {
+          groups.push({
+            title: e.shortTitle || e.id,
+            entry: e,
+            tiles: e.modes.map(m => ({
+              entry: e,
+              mode: m.octal,
+              modeSpec: m,
+              label: m.label,
+              octalLeds: m.octal
+            }))
+          });
         }
       }
-      return buckets.filter(b => b.items.length > 0);
+      const idle = state.catalog.find(e => e.id === "single/idle.hex");
+      if (idle) {
+        groups.push({
+          title: "STANDBY",
+          entry: idle,
+          tiles: [{
+            entry: idle,
+            mode: 0,
+            modeSpec: null,
+            label: idle.shortTitle || "IDLE",
+            octalLeds: 0
+          }]
+        });
+      }
+      return groups;
     }
 
     function jobsForSlot(port, target) {
@@ -212,6 +278,7 @@
       if (state.scanning || state.visitingLeds) return true;
       if (state.queue.length > 0) return true;
       const now = performance.now();
+      if (state.lastActivityUntil > now) return true;
       for (const k of Object.keys(state.recentStatus)) {
         if (state.recentStatus[k].until > now) return true;
         delete state.recentStatus[k];
@@ -238,28 +305,38 @@
       return { board, slot };
     }
 
-    function enqueueFlash(board, target, entry) {
+    function formatJobLabel(entry, modeSpec) {
+      if (modeSpec) {
+        return `${entry.shortTitle || entry.id} · ${modeSpec.label}`;
+      }
+      return entry.shortTitle || entry.id;
+    }
+
+    function enqueueFlash(board, target, entry, mode = 0, modeSpec = null) {
       if (!board || !entry) return;
+      const label = formatJobLabel(entry, modeSpec);
 
       const existingQueued = state.queue.find(
         j => j.port === board.port && j.target === target && j.status === "queued"
       );
       if (existingQueued) {
         existingQueued.firmwareId = entry.id;
-        existingQueued.shortTitle = entry.shortTitle || entry.id;
-        state.lastActivity = `Queued ${target} <- ${existingQueued.shortTitle} (${entry.id})`;
+        existingQueued.mode = mode;
+        existingQueued.shortTitle = label;
       } else {
         state.queue.push({
           id: state.nextJobId++,
           port: board.port,
           target,
           firmwareId: entry.id,
-          shortTitle: entry.shortTitle || entry.id,
+          mode,
+          shortTitle: label,
           status: "queued"
         });
-        state.lastActivity = `Queued ${target} <- ${entry.shortTitle || entry.id} (${entry.id})`;
       }
 
+      state.lastActivity = `Queued ${target} <- ${label}`;
+      state.lastActivityUntil = performance.now() + 2000;
       delete state.recentStatus[`${board.port}::${target}`];
       requestRender();
       drainPortQueue(board.port);
@@ -275,29 +352,35 @@
           if (!job) break;
 
           job.status = "flashing";
-          state.lastActivity = `Flashing ${job.target} <- ${job.firmwareId}...`;
+          state.lastActivity = `Applying ${job.target} <- ${job.shortTitle}...`;
+          state.lastActivityUntil = performance.now() + 10000;
           requestRender();
 
           try {
+            const assignment = { target: job.target, firmwareId: job.firmwareId };
+            if (job.mode > 0) {
+              assignment.mode = job.mode;
+            }
             const res = await fetch("/api/program", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 port: job.port,
-                assignments: [{ target: job.target, firmwareId: job.firmwareId }]
+                assignments: [assignment]
               })
             });
             const data = await res.json();
             const r = Array.isArray(data.results) ? data.results[0] : null;
 
             if (!res.ok || (r && r.error)) {
-              const errText = (r && r.error) || data.error || "Flash failed";
+              const errText = (r && r.error) || data.error || "Program failed";
               state.recentStatus[`${job.port}::${job.target}`] = {
                 kind: "err",
                 text: "Error",
                 until: performance.now() + 6000
               };
-              state.lastActivity = `Error flashing ${job.target}: ${errText}`;
+              state.lastActivity = `Error on ${job.target}: ${errText}`;
+              state.lastActivityUntil = performance.now() + 6000;
             } else if (r) {
               const board = state.boards.find(b => b.port === job.port);
               if (board && Array.isArray(board.targets)) {
@@ -307,15 +390,23 @@
                   slot.detectedFirmwareId = r.firmwareId;
                   slot.detectedShortTitle = r.firmwareShortTitle || job.shortTitle;
                   slot.detectedTitle = r.firmwareTitle || job.shortTitle;
+                  slot.detectedMode = r.mode || 0;
+                  slot.detectedModeLabel = r.modeLabel || "";
+                  slot.detectedLedSpec = r.ledSpec || "";
                   slot.error = "";
                 }
               }
               state.recentStatus[`${job.port}::${job.target}`] = {
                 kind: "ok",
-                text: "Verified",
-                until: performance.now() + 2400
+                text: r.modeOnly ? `Mode [${r.ledSpec}]` : "Verified",
+                until: performance.now() + 1800
               };
-              state.lastActivity = `Verified ${job.target} <- ${job.shortTitle} (${r.bytes} B in ${r.durationMs} ms)`;
+              if (r.modeOnly) {
+                state.lastActivity = `Switched ${job.target} -> ${job.shortTitle} [${r.ledSpec}] via UPDI (${r.durationMs} ms)`;
+              } else {
+                state.lastActivity = `Verified ${job.target} <- ${job.shortTitle} (${r.bytes} B in ${r.durationMs} ms)`;
+              }
+              state.lastActivityUntil = performance.now() + 1800;
             }
           } catch (err) {
             state.recentStatus[`${job.port}::${job.target}`] = {
@@ -323,7 +414,8 @@
               text: "Error",
               until: performance.now() + 6000
             };
-            state.lastActivity = `Error flashing ${job.target}: ${err.message}`;
+            state.lastActivity = `Error on ${job.target}: ${err.message}`;
+            state.lastActivityUntil = performance.now() + 6000;
           } finally {
             const idx = state.queue.findIndex(j => j.id === job.id);
             if (idx >= 0) state.queue.splice(idx, 1);
@@ -342,10 +434,10 @@
       }
       state.visitingLeds = true;
       state.lastActivity = "Visiting LEDs...";
+      state.lastActivityUntil = performance.now() + 30000;
       requestRender();
 
       try {
-        // Walk X -> Y -> Z -> T LEDs on each connected board in left-to-right order.
         const snapshot = [...state.boards];
         for (const b of snapshot) {
           state.visitingPort = b.port;
@@ -361,8 +453,10 @@
           }
         }
         state.lastActivity = "Finished visiting LEDs.";
+        state.lastActivityUntil = performance.now() + 2000;
       } catch (err) {
         state.lastActivity = "Visit LEDs error: " + err.message;
+        state.lastActivityUntil = performance.now() + 5000;
       } finally {
         state.visitingPort = "";
         state.visitingLeds = false;
@@ -371,7 +465,7 @@
     }
 
     // -------------------------------------------------------------------------
-    // 1500 x 800 Spartan Canvas Renderer
+    // 1500 x 800 Spartan Third-Gen Canvas Renderer
     // -------------------------------------------------------------------------
 
     function drawCanvas(now = performance.now()) {
@@ -389,7 +483,7 @@
       // Bottom info bar:  x=14..1486, y=756..788 (height 32)
       drawLeftSidebar(14, 14, 370, 734, pulse);
       drawBoardsArea(414, 14, 1072, 734, pulse, now);
-      drawBottomBar(14, 756, 1472, 32);
+      drawBottomBar(14, 756, 1472, 32, now);
     }
 
     function drawLeftSidebar(x, y, w, h, pulse) {
@@ -399,7 +493,7 @@
       const innerX = x + padX;
       const innerW = w - padX * 2;
 
-      // Top of left bar: [Scan USB] and [Visit LEDs] buttons
+      // Top of left bar: [Scan USB] and [Visit LEDs]
       const topBusy = state.scanning || state.visitingLeds || state.queue.length > 0;
       const scanHover = state.hovered && state.hovered.kind === "scan";
       const btnRect = { x: innerX, y: y + 10, w: 112, h: 28 };
@@ -464,27 +558,30 @@
 
       const isDisplay = slot.target === "D";
       const accent = isDisplay ? "#c77dff" : "#4cc9f0";
-      const entries = candidatesForTarget(slot.target);
       const slotJobs = jobsForSlot(board.port, slot.target);
-      const flashingFw = slotJobs.find(s => s.job.status === "flashing")?.job.firmwareId || "";
-      const queuedFwSet = new Set(slotJobs.filter(s => s.job.status === "queued").map(s => s.job.firmwareId));
+      const flashingJob = slotJobs.find(s => s.job.status === "flashing")?.job || null;
+      const queuedJobs = slotJobs.filter(s => s.job.status === "queued").map(s => s.job);
 
-      const listTop = y + 56;
+      const listTop = y + 58;
       const listBottom = y + h - 10;
       const availH = listBottom - listTop;
 
       if (isDisplay) {
-        // Single-column tiles for Display MCU D (8 candidates)
+        const entries = displayCandidates();
         const gap = 7;
         const tileH = Math.min(48, Math.floor((availH - gap * (entries.length - 1)) / Math.max(1, entries.length)));
         let cy = listTop;
 
         for (const e of entries) {
           const rect = { x: innerX, y: cy, w: innerW, h: tileH };
-          const isHovered = state.hovered && state.hovered.kind === "candidate" && state.hovered.entry.id === e.id;
+          const isHovered =
+            state.hovered &&
+            state.hovered.kind === "candidate" &&
+            state.hovered.entry.id === e.id &&
+            state.hovered.mode === 0;
           const isOnChip = !slot.flashBlank && slot.detectedFirmwareId === e.id;
-          const isFlashing = flashingFw === e.id;
-          const isQueued = queuedFwSet.has(e.id);
+          const isFlashing = flashingJob && flashingJob.firmwareId === e.id;
+          const isQueued = queuedJobs.some(j => j.firmwareId === e.id);
 
           let fill = isHovered ? "#1d2738" : "#17202e";
           let stroke = isHovered ? accent : "#2a374d";
@@ -517,6 +614,8 @@
             kind: "candidate",
             rect,
             entry: e,
+            mode: 0,
+            modeSpec: null,
             port: board.port,
             board,
             target: slot.target
@@ -524,96 +623,110 @@
 
           cy += tileH + gap;
         }
-      } else {
-        // Categorized 2-column compact tile grid for Voice X, Y, Z, T (30 candidates)
-        const groups = groupVoiceCandidates(entries);
-        const totalRows = groups.reduce((acc, g) => acc + Math.ceil(g.items.length / 2), 0);
-        const hdrH = 15;
-        const groupGap = 5;
-        const rowGap = 3.5;
-        const fixedOverhead = groups.length * hdrH + Math.max(0, groups.length - 1) * groupGap + Math.max(0, totalRows - groups.length) * rowGap;
-        const tileH = Math.max(21, Math.min(28, Math.floor((availH - fixedOverhead) / Math.max(1, totalRows))));
-        const colGap = 8;
-        const colW = Math.floor((innerW - colGap) / 2);
+        return;
+      }
 
-        let cy = listTop;
-        for (let gi = 0; gi < groups.length; gi++) {
-          const g = groups[gi];
-          ctx.fillStyle = "#778291";
-          ctx.font = "700 10px ui-monospace, monospace";
-          ctx.fillText(truncateText(g.title, innerW), innerX, cy + 10);
-          cy += hdrH;
+      // Voice channels X, Y, Z, T: Third-Generation module groups + IDLE
+      const groups = thirdGenVoiceGroups();
+      const totalRows = groups.reduce((acc, g) => acc + Math.ceil(g.tiles.length / 2), 0);
+      const hdrH = 18;
+      const groupGap = 9;
+      const rowGap = 5;
+      const fixedOverhead =
+        groups.length * hdrH +
+        Math.max(0, groups.length - 1) * groupGap +
+        Math.max(0, totalRows - groups.length) * rowGap;
+      const tileH = Math.max(24, Math.min(36, Math.floor((availH - fixedOverhead) / Math.max(1, totalRows))));
+      const colGap = 8;
+      const colW = Math.floor((innerW - colGap) / 2);
 
-          for (let i = 0; i < g.items.length; i++) {
-            const e = g.items[i];
-            const col = i % 2;
-            const rect = {
-              x: innerX + col * (colW + colGap),
-              y: cy,
-              w: colW,
-              h: tileH
-            };
+      const curModeOnSlot = slot.detectedMode || (slot.detectedFirmwareId && state.catalogById[slot.detectedFirmwareId]?.defaultMode) || 0;
 
-            const isHovered = state.hovered && state.hovered.kind === "candidate" && state.hovered.entry.id === e.id;
-            const isOnChip = !slot.flashBlank && slot.detectedFirmwareId === e.id;
-            const isFlashing = flashingFw === e.id;
-            const isQueued = queuedFwSet.has(e.id);
+      let cy = listTop;
+      for (let gi = 0; gi < groups.length; gi++) {
+        const g = groups[gi];
+        ctx.fillStyle = g.entry.generation === 3 ? "#79c0ff" : "#778291";
+        ctx.font = "800 11.5px ui-monospace, monospace";
+        ctx.fillText(truncateText(g.title, innerW), innerX, cy + 12);
+        cy += hdrH;
 
-            let fill = isHovered ? "#1f2a3c" : "#17202e";
-            let stroke = isHovered ? "#4cc9f0" : "#28354a";
-            let lw = 1.1;
+        for (let i = 0; i < g.tiles.length; i++) {
+          const t = g.tiles[i];
+          const col = i % 2;
+          const rect = {
+            x: innerX + col * (colW + colGap),
+            y: cy,
+            w: colW,
+            h: tileH
+          };
 
-            if (isFlashing) {
-              fill = `rgba(76, 201, 240, ${0.15 + 0.12 * pulse})`;
-              stroke = "#4cc9f0";
-              lw = 1.9;
-            } else if (isQueued) {
-              fill = "rgba(224, 159, 62, 0.18)";
-              stroke = "#e09f3e";
-              lw = 1.7;
-            } else if (isOnChip) {
-              fill = isHovered ? "rgba(63, 185, 80, 0.22)" : "rgba(46, 160, 67, 0.14)";
-              stroke = "#3fb950";
-              lw = 1.6;
-            }
+          const isHovered =
+            state.hovered &&
+            state.hovered.kind === "candidate" &&
+            state.hovered.entry.id === t.entry.id &&
+            state.hovered.mode === t.mode;
 
-            fillStrokeRoundRect(rect.x, rect.y, rect.w, rect.h, 5, fill, stroke, lw);
+          const isOnChip =
+            !slot.flashBlank &&
+            slot.detectedFirmwareId === t.entry.id &&
+            (t.mode === 0 || curModeOnSlot === t.mode);
 
-            const dotX = rect.x + 10;
-            const dotY = rect.y + rect.h / 2;
-            ctx.beginPath();
-            ctx.arc(dotX, dotY, 3.1, 0, Math.PI * 2);
-            if (isFlashing) ctx.fillStyle = "#4cc9f0";
-            else if (isQueued) ctx.fillStyle = "#ffd166";
-            else if (isOnChip) ctx.fillStyle = "#3fb950";
-            else if (e.id === "single/idle.hex") ctx.fillStyle = "#545d68";
-            else if (e.singleMode) ctx.fillStyle = "rgba(63, 185, 80, 0.65)";
-            else ctx.fillStyle = "#e09f3e";
-            ctx.fill();
+          const isFlashing =
+            flashingJob &&
+            flashingJob.firmwareId === t.entry.id &&
+            flashingJob.mode === t.mode;
 
-            ctx.font = "600 12px -apple-system, BlinkMacSystemFont, sans-serif";
-            ctx.fillStyle = isOnChip ? "#aff5b4" : "#e6edf3";
-            ctx.fillText(
-              truncateText(e.shortTitle || e.id, rect.w - 24),
-              rect.x + 19,
-              rect.y + Math.round(rect.h / 2) + 4
-            );
+          const isQueued = queuedJobs.some(
+            j => j.firmwareId === t.entry.id && j.mode === t.mode
+          );
 
-            hitRegions.push({
-              kind: "candidate",
-              rect,
-              entry: e,
-              port: board.port,
-              board,
-              target: slot.target
-            });
+          let fill = isHovered ? "#1f2b3e" : "#17202e";
+          let stroke = isHovered ? "#4cc9f0" : "#29374d";
+          let lw = 1.2;
 
-            if (col === 1 || i === g.items.length - 1) {
-              cy += tileH + rowGap;
-            }
+          if (isFlashing) {
+            fill = `rgba(76, 201, 240, ${0.16 + 0.12 * pulse})`;
+            stroke = "#4cc9f0";
+            lw = 2;
+          } else if (isQueued) {
+            fill = "rgba(224, 159, 62, 0.18)";
+            stroke = "#e09f3e";
+            lw = 1.8;
+          } else if (isOnChip) {
+            fill = isHovered ? "rgba(63, 185, 80, 0.22)" : "rgba(46, 160, 67, 0.15)";
+            stroke = "#3fb950";
+            lw = 1.7;
           }
-          cy += groupGap - rowGap;
+
+          fillStrokeRoundRect(rect.x, rect.y, rect.w, rect.h, 6, fill, stroke, lw);
+
+          // Short prominent mode label on left + 3-LED R/Y/G octal indicator on right
+          ctx.font = "700 13.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+          ctx.fillStyle = isOnChip ? "#aff5b4" : "#f0f6fc";
+          ctx.fillText(
+            truncateText(t.label, rect.w - 50),
+            rect.x + 11,
+            rect.y + Math.round(rect.h / 2) + 4.5
+          );
+
+          drawOctalRYGDots(rect.x + rect.w - 11, rect.y + rect.h / 2, t.octalLeds, 3.3, 9.5);
+
+          hitRegions.push({
+            kind: "candidate",
+            rect,
+            entry: t.entry,
+            mode: t.mode,
+            modeSpec: t.modeSpec,
+            port: board.port,
+            board,
+            target: slot.target
+          });
+
+          if (col === 1 || i === g.tiles.length - 1) {
+            cy += tileH + rowGap;
+          }
         }
+        cy += groupGap - rowGap;
       }
     }
 
@@ -739,29 +852,59 @@
 
       fillStrokeRoundRect(rect.x, rect.y, rect.w, rect.h, 8, fill, stroke, lw);
 
-      // Region letter (D, X, Y, Z, T)
+      // Region letter (D, X, Y, Z, T) in top-left
       ctx.fillStyle = isSelected ? accent : (isDisplay ? "#b48ef0" : "#68b5d6");
       ctx.font = compact ? "800 15px ui-monospace, monospace" : "800 18px ui-monospace, monospace";
       ctx.fillText(targetName, rect.x + 14, rect.y + (compact ? 25 : 30));
 
-      // Current firmware name in region
-      const fwShort = shortNameForSlot(slot);
+      const pres = resolveSlotPresentation(slot);
+
+      // Physical R/Y/G octal LED indicator in top-right of voice regions
+      if (!isDisplay) {
+        drawOctalRYGDots(
+          rect.x + rect.w - 14,
+          rect.y + (compact ? 20 : 23),
+          pres.octal,
+          compact ? 3.4 : 4.2,
+          compact ? 10 : 12.5
+        );
+      }
+
       const textX = rect.x + 14;
       const textMaxW = rect.w - 28;
-      const nameY = rect.y + Math.round(rect.h * 0.56);
 
-      ctx.fillStyle = slot.flashBlank ? "#8b949e" : (slot.error ? "#ff7b72" : "#f0f6fc");
-      ctx.font = compact
-        ? "700 14.5px -apple-system, BlinkMacSystemFont, sans-serif"
-        : "700 18px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText(truncateText(fwShort, textMaxW), textX, nameY);
-
-      if (!slot.flashBlank && slot.detectedFirmwareId) {
-        ctx.fillStyle = "#7d8897";
+      if (pres.entry && pres.entry.generation === 3) {
+        // Prominent Third-Gen display: Module tag ("VCO") + big short mode label ("TRI", "LFO_TRI")
+        const modY = rect.y + Math.round(rect.h * 0.44);
+        ctx.fillStyle = "#79c0ff";
         ctx.font = compact
-          ? "400 10.5px ui-monospace, monospace"
-          : "400 12px ui-monospace, monospace";
-        ctx.fillText(truncateText(slot.detectedFirmwareId, textMaxW), textX, nameY + (compact ? 17 : 21));
+          ? "700 11px ui-monospace, monospace"
+          : "700 13px ui-monospace, monospace";
+        ctx.fillText(truncateText(pres.topTag, textMaxW), textX, modY);
+
+        const modeY = modY + (compact ? 20 : 25);
+        ctx.fillStyle = "#f0f6fc";
+        ctx.font = compact
+          ? "800 17px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          : "800 22px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+        ctx.fillText(truncateText(pres.mainLabel, textMaxW), textX, modeY);
+      } else {
+        const nameY = rect.y + Math.round(rect.h * 0.56);
+        ctx.fillStyle = slot.flashBlank || (pres.entry && pres.entry.id === "single/idle.hex")
+          ? "#8b949e"
+          : (slot.error ? "#ff7b72" : "#f0f6fc");
+        ctx.font = compact
+          ? "700 14.5px -apple-system, BlinkMacSystemFont, sans-serif"
+          : "700 18px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.fillText(truncateText(pres.mainLabel, textMaxW), textX, nameY);
+
+        if (pres.subLabel) {
+          ctx.fillStyle = "#7d8897";
+          ctx.font = compact
+            ? "400 10.5px ui-monospace, monospace"
+            : "400 12px ui-monospace, monospace";
+          ctx.fillText(truncateText(pres.subLabel, textMaxW), textX, nameY + (compact ? 17 : 21));
+        }
       }
 
       // Queue / flashing / verified indicator at bottom of region
@@ -787,7 +930,7 @@
         ctx.fillStyle = "#e6fcff";
         ctx.font = "700 11px ui-monospace, monospace";
         ctx.fillText(
-          truncateText(`Flashing ${flashingJob.shortTitle}...`, pillRect.w - 14),
+          truncateText(`Applying ${flashingJob.shortTitle}...`, pillRect.w - 14),
           pillRect.x + 8,
           pillRect.y + 15.5
         );
@@ -851,24 +994,55 @@
       return parts.join(" | ");
     }
 
-    function drawBottomBar(x, y, w, h) {
+    function describeEntryAndMode(entry, modeSpec, prefix = "") {
+      if (!entry) return "";
+      const pins = formatPinBrief(entry);
+      const pinSuffix = pins ? `  •  ${pins}` : "";
+      if (modeSpec) {
+        return `${prefix}${entry.shortTitle} · ${modeSpec.label} [${modeSpec.ledSpec}] — ${modeSpec.title}: ${modeSpec.summary}${pinSuffix}`;
+      }
+      return `${prefix}${entry.shortTitle || entry.id} (${entry.id}) — ${entry.summary}${pinSuffix}`;
+    }
+
+    function describeSlot(slot) {
+      if (!slot) return "";
+      const pres = resolveSlotPresentation(slot);
+      if (pres.entry) {
+        return describeEntryAndMode(pres.entry, pres.modeSpec, `[${slot.target}] `);
+      }
+      if (slot.flashBlank) {
+        return `[${slot.target}] Blank (unprogrammed) — select a module on the left to flash.`;
+      }
+      if (slot.error) {
+        return `[${slot.target}] UPDI error: ${slot.error}`;
+      }
+      return `[${slot.target}] Custom firmware`;
+    }
+
+    function drawBottomBar(x, y, w, h, now) {
       fillStrokeRoundRect(x, y, w, h, 7, "#121822", "#253246", 1);
 
-      let text = state.lastActivity;
+      let text = "";
       let color = "#9aa4b2";
 
       if (state.hovered && state.hovered.kind === "candidate") {
-        const e = state.hovered.entry;
-        const pins = formatPinBrief(e);
-        text = `${e.shortTitle || e.id} (${e.id}) — ${e.summary}${pins ? "  •  " + pins : ""}`;
+        text = describeEntryAndMode(state.hovered.entry, state.hovered.modeSpec);
         color = "#e6edf3";
       } else if (state.hovered && state.hovered.kind === "section") {
         const b = state.boards.find(bd => bd.port === state.hovered.port);
         const slot = b && (b.targets || []).find(t => t.target === state.hovered.target);
-        const entry = slot && slot.detectedFirmwareId ? state.catalogById[slot.detectedFirmwareId] : null;
-        if (entry) {
-          text = `[${state.hovered.target}] ${entry.shortTitle || entry.id} (${entry.id}) — ${entry.summary}`;
+        text = describeSlot(slot);
+        color = "#c9d1d9";
+      } else if (state.lastActivity && state.lastActivityUntil > now) {
+        text = state.lastActivity;
+        color = "#c9d1d9";
+      } else {
+        const { slot } = getSelectedBoardAndSlot();
+        if (slot) {
+          text = describeSlot(slot);
           color = "#c9d1d9";
+        } else {
+          text = state.lastActivity;
         }
       }
 
@@ -904,7 +1078,14 @@
     function sameHit(a, b) {
       if (a === b) return true;
       if (!a || !b || a.kind !== b.kind) return false;
-      if (a.kind === "candidate") return a.entry.id === b.entry.id && a.port === b.port && a.target === b.target;
+      if (a.kind === "candidate") {
+        return (
+          a.entry.id === b.entry.id &&
+          a.mode === b.mode &&
+          a.port === b.port &&
+          a.target === b.target
+        );
+      }
       if (a.kind === "section") return a.port === b.port && a.target === b.target;
       if (a.kind === "scan" || a.kind === "visit_leds") return true;
       return false;
@@ -937,9 +1118,10 @@
         visitAllBoardLeds();
       } else if (hit.kind === "section") {
         state.selected = { port: hit.port, target: hit.target };
+        state.lastActivityUntil = 0;
         requestRender();
       } else if (hit.kind === "candidate") {
-        enqueueFlash(hit.board, hit.target, hit.entry);
+        enqueueFlash(hit.board, hit.target, hit.entry, hit.mode, hit.modeSpec);
       }
     });
 
@@ -954,6 +1136,7 @@
       state.scanning = true;
       state.errorMsg = "";
       state.lastActivity = "Scanning USB...";
+      state.lastActivityUntil = performance.now() + 30000;
       requestRender();
 
       try {
@@ -982,9 +1165,11 @@
         state.lastActivity = state.boards.length > 0
           ? "Click D, X, Y, Z, or T to select a module."
           : "No boards detected on USB.";
+        state.lastActivityUntil = 0;
       } catch (err) {
         state.errorMsg = err.message;
         state.lastActivity = "Scan error: " + err.message;
+        state.lastActivityUntil = performance.now() + 8000;
       } finally {
         state.scanning = false;
         requestRender();
@@ -1006,6 +1191,7 @@
       } catch (err) {
         state.errorMsg = err.message;
         state.lastActivity = "Initialization failed: " + err.message;
+        state.lastActivityUntil = performance.now() + 10000;
         requestRender();
       }
     }

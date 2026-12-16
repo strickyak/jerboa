@@ -43,6 +43,14 @@
 #define CLKCTRL_MCLKCTRLB  MMIO8(0x0061)
 
 // ---------------------------------------------------------------------------
+// Reset Controller (RSTCTRL @ 0x0040)
+// ---------------------------------------------------------------------------
+#define RSTCTRL_RSTFR      MMIO8(0x0040)
+#define RSTCTRL_PORF_bm    0x01 // Power-On Reset flag (write 1 to clear)
+#define RSTCTRL_BORF_bm    0x02 // Brown-Out Reset flag (write 1 to clear)
+#define RSTCTRL_UPDIRF_bm  0x20 // UPDI Reset flag (write 1 to clear)
+
+// ---------------------------------------------------------------------------
 // Voltage Reference (VREF @ 0x00A0)
 //   0x00=0.55V, 0x01=1.1V, 0x02=2.5V, 0x03=4.34V, 0x04=1.5V
 // ---------------------------------------------------------------------------

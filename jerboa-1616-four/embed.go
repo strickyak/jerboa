@@ -6,7 +6,7 @@ package jerboa
 
 import "embed"
 
-// EmbeddedHexFS holds all compiled root *.hex and single/*.hex firmware files.
+// EmbeddedHexFS holds all compiled root *.hex, single/*.hex, and third/*.hex firmware files.
 //
-//go:embed *.hex single/*.hex
+//go:embed *.hex single/*.hex third/*.hex
 var EmbeddedHexFS embed.FS
