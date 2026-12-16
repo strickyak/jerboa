@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 // Sample rate: 32000 Hz, VREF: 4.34 V, 1.00 V/octave (4.34 octaves per 0..1023 input)
-static const uint8_t SIN_TABLE[256] = {
+static const uint8_t __attribute__((unused)) SIN_TABLE[256] = {
   /*   0 */ 0x00,
   /*   1 */ 0x02,
   /*   2 */ 0x03,
@@ -264,7 +264,7 @@ static const uint8_t SIN_TABLE[256] = {
   /* 255 */ 0xFF,
 };
 
-static const uint32_t LFO_STEP_TABLE[769] = {
+static const uint32_t __attribute__((unused)) LFO_STEP_TABLE[769] = {
   /*   0:   0.00V    0.2500Hz */      33554UL,
   /*   1:   0.02V    0.2530Hz */      33951UL,
   /*   2:   0.03V    0.2560Hz */      34353UL,
@@ -1036,7 +1036,7 @@ static const uint32_t LFO_STEP_TABLE[769] = {
   /* 768:  13.03V 2094.9895Hz */  281184726UL,
 };
 
-static const uint32_t VFO_STEP_TABLE[769] = {
+static const uint32_t __attribute__((unused)) VFO_STEP_TABLE[769] = {
   /*   0:   0.00V     55.00Hz */    7381975UL,
   /*   1:   0.02V     55.65Hz */    7469318UL,
   /*   2:   0.03V     56.31Hz */    7557695UL,

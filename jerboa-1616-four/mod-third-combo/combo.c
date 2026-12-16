@@ -9,25 +9,27 @@
 //   1 (001, g  ) : TRI+E*+VCA - tri(A+C) -> vca2(B = adsr*(gate=B, K))  [default]
 //   2 (010, y  ) : SIN+E*+VCA - sin(A+C) -> vca2(B = adsr*(gate=B, K))
 //   3 (011, yg ) : ADSR*+VCA2 - external audio A -> vca2(B = adsr*(gate=B, K))
-//   4 (100, r  ) : RAND+VCF*  - rand(32 kHz white noise) -> vcf*(cutoff = K+B)
+//   4 (100, r  ) : RAND+BPF*  - rand(32 kHz white noise) -> bpf*(cutoff=K+B, Q=C)
 //   5 (101, rg ) : TRI+ECHO*  - tri(A+B) -> echo*(delay = K)
 //   6 (110, ry ) : VCA2+ECHO* - vca2(audio=A, gain=B) -> echo*(delay = K)
 //   7 (111, ryg) : LFO:T+T*+S - lfo_tri(A+B) -> lfo_tri*(K) -> lfo_sin(B=C)
 
 #include "../firmware/jerboa_third.h"
 #include "../mod-vfo1/generated_vfo1_tables.h"
+#include "../mod-third-vcf/generated_vcf_tables.h"
 
 #define TCB0_PERIOD_32KHZ (625U - 1U)
 
-#define ECHO_BUF_LEN  1500U
-#define VCF_RING_LEN  1024U
-#define VCF_RING_MASK 1023U
+#define ECHO_BUF_LEN 1500U
+#define SVF_ACC_MAX  (28672L << 16)
+#define SVF_ACC_MIN  (-SVF_ACC_MAX)
+#define SVF_KNEE_ACC (14336L << 16)
 
 enum {
   COMBO_MODE_TRI_ENV = 1U, // 001: g   -> tri + adsr* + vca2
   COMBO_MODE_SIN_ENV = 2U, // 010: y   -> sin + adsr* + vca2
   COMBO_MODE_ENV_VCA = 3U, // 011: yg  -> adsr* + vca2
-  COMBO_MODE_RND_VCF = 4U, // 100: r   -> rand + vcf*
+  COMBO_MODE_RND_BPF = 4U, // 100: r   -> rand + bpf* (C -> bpf Q)
   COMBO_MODE_TRI_ECH = 5U, // 101: rg  -> tri + echo*
   COMBO_MODE_VCA_ECH = 6U, // 110: ry  -> vca2 + echo*
   COMBO_MODE_3LFO    = 7U, // 111: ryg -> lfo_tri + lfo_tri* + lfo_sin(B=C)
@@ -39,7 +41,7 @@ static const uint8_t COMBO_MODE_ORDER[7] = {
     COMBO_MODE_TRI_ENV,
     COMBO_MODE_SIN_ENV,
     COMBO_MODE_ENV_VCA,
-    COMBO_MODE_RND_VCF,
+    COMBO_MODE_RND_BPF,
     COMBO_MODE_TRI_ECH,
     COMBO_MODE_VCA_ECH,
     COMBO_MODE_3LFO,
@@ -47,21 +49,14 @@ static const uint8_t COMBO_MODE_ORDER[7] = {
 
 // Shared 1,500-byte SRAM workspace:
 //   - Modes 5 & 6 (ECHO*) use g_buf[0..1499].
-//   - Mode 4 (RAND+VCF*) uses g_buf[0..1023] for the 1,024-sample VCF ring and
-//     g_buf[1024..1279] for the 256-byte RC4 permutation state.
+//   - Mode 4 (RAND+BPF*) uses g_buf[0..255] for the 256-byte RC4 permutation state.
 static uint8_t g_buf[ECHO_BUF_LEN];
-#define g_rc4_state (&g_buf[VCF_RING_LEN])
+#define g_rc4_state (&g_buf[0])
 static uint8_t g_rc4_x;
 static uint8_t g_rc4_y;
 
 static void clear_echo_buf_midscale(void) {
   for (uint16_t i = 0U; i < ECHO_BUF_LEN; i++) {
-    g_buf[i] = 128U;
-  }
-}
-
-static void clear_vcf_buf_midscale(void) {
-  for (uint16_t i = 0U; i < VCF_RING_LEN; i++) {
     g_buf[i] = 128U;
   }
 }
@@ -99,14 +94,110 @@ static inline uint8_t rc4_next_byte(void) {
   return g_rc4_state[(uint8_t)(sx + sy)];
 }
 
-// Exponential tap spacing n (128..1) for the 8-tap [+1,+2,+2,+1,-1,-2,-2,-1]
-// wavelet bandpass VCF @ 32 kHz (31.25 Hz .. 4,000 Hz).
-static const uint8_t VCF_TAP_STEP[64] = {
-    128, 118, 109, 101, 93, 86, 80, 74, 68, 63, 58, 54, 50, 46, 43, 39,
-     36,  34,  31,  29, 27, 25, 23, 21, 19, 18, 17, 15, 14, 13, 12, 11,
-     10,  10,   9,   8,  8,  7,  6,  6,  5,  5,  5,  4,  4,  4,  3,  3,
-      3,   3,   2,   2,  2,  2,  2,  2,  1,  1,  1,  1,  1,  1,  1,  1,
-};
+// Exact hardware 16-bit signed `a` (-32768..32767) * 16-bit unsigned `b` (0..65535)
+// -> 32-bit signed product (Atmel AVR201 mpy16su, 16 clock cycles, zero libgcc).
+static inline int32_t mul_s16_u16_32(int16_t a, uint16_t b) {
+  uint16_t lo;
+  int16_t hi;
+  uint8_t zero;
+  __asm__(
+      "clr   %[z]\n\t"
+      "mulsu %B[a], %B[b]\n\t"
+      "movw  %A[hi], r0\n\t"
+      "mul   %A[a], %A[b]\n\t"
+      "movw  %A[lo], r0\n\t"
+      "mulsu %B[a], %A[b]\n\t"
+      "sbc   %B[hi], %[z]\n\t"
+      "add   %B[lo], r0\n\t"
+      "adc   %A[hi], r1\n\t"
+      "adc   %B[hi], %[z]\n\t"
+      "mul   %A[a], %B[b]\n\t"
+      "add   %B[lo], r0\n\t"
+      "adc   %A[hi], r1\n\t"
+      "adc   %B[hi], %[z]\n\t"
+      "eor   r1, r1\n\t"
+      : [lo] "=&r"(lo), [hi] "=&r"(hi), [z] "=&r"(zero)
+      : [a] "a"(a), [b] "a"(b)
+      : "r0", "r1", "cc"
+  );
+  return ((int32_t)hi << 16) | (int32_t)(uint32_t)lo;
+}
+
+static inline int16_t sat16(int32_t v) {
+  if (v > 28672L) {
+    return 28672;
+  }
+  if (v < -28672L) {
+    return -28672;
+  }
+  return (int16_t)v;
+}
+
+static inline int32_t clamp_acc32(int32_t acc) {
+  if (acc > SVF_ACC_MAX) {
+    return SVF_ACC_MAX;
+  }
+  if (acc < SVF_ACC_MIN) {
+    return SVF_ACC_MIN;
+  }
+  return acc;
+}
+
+static inline int32_t ota_soft_clip_acc32(int32_t acc) {
+  if (acc > SVF_KNEE_ACC) {
+    acc = SVF_KNEE_ACC + ((acc - SVF_KNEE_ACC) >> 1);
+    if (acc > SVF_ACC_MAX) {
+      acc = SVF_ACC_MAX;
+    }
+  } else if (acc < -SVF_KNEE_ACC) {
+    acc = -SVF_KNEE_ACC - ((-SVF_KNEE_ACC - acc) >> 1);
+    if (acc < SVF_ACC_MIN) {
+      acc = SVF_ACC_MIN;
+    }
+  }
+  return acc;
+}
+
+typedef struct {
+  int32_t lp_acc;
+  int32_t bp_acc;
+} svf_bpf_t;
+
+static inline int16_t svf_bpf_substep(svf_bpf_t *st, int16_t x_q5, uint16_t f_u16, uint16_t q_u16) {
+  int16_t bp_prev = (int16_t)(st->bp_acc >> 16);
+  st->lp_acc = clamp_acc32(st->lp_acc + mul_s16_u16_32(bp_prev, f_u16));
+  int16_t lp = (int16_t)(st->lp_acc >> 16);
+
+  int16_t q_bp = (int16_t)(mul_s16_u16_32(bp_prev, q_u16) >> 16);
+  int16_t hp = sat16((int32_t)x_q5 - (int32_t)lp - (int32_t)q_bp);
+
+  st->bp_acc = ota_soft_clip_acc32(st->bp_acc + mul_s16_u16_32(hp, f_u16));
+  return (int16_t)(st->bp_acc >> 16);
+}
+
+static inline uint16_t lookup_svf_f_u16(uint16_t kb10) {
+  if (kb10 > 1023U) {
+    kb10 = 1023U;
+  }
+  uint16_t idx = kb10 >> 1;
+  uint16_t f0 = SVF_F_U16[idx];
+  if ((kb10 & 1U) != 0U) {
+    uint16_t f1 = SVF_F_U16[idx + 1U];
+    return (uint16_t)(f0 + ((f1 - f0) >> 1));
+  }
+  return f0;
+}
+
+static inline uint8_t q5_to_dac8(int16_t y_q5, bool *out_pos) {
+  int16_t y8 = (y_q5 + 16) >> 5;
+  if (y8 > 127) {
+    y8 = 127;
+  } else if (y8 < -127) {
+    y8 = -127;
+  }
+  *out_pos = (y8 > 0);
+  return (uint8_t)(128 + y8);
+}
 
 // ADSR attack increment per 32 kHz tick (idx 0 ~ 10 ms .. idx 15 ~ 410 ms).
 static const uint16_t ENV_ATTACK_STEP[16] = {
@@ -254,7 +345,8 @@ static void reset_mode_state(
     uint16_t *echo_pos,
     uint8_t *echo_stretch,
     uint8_t *echo_out,
-    uint16_t *vcf_pos) {
+    svf_bpf_t *bpf_svf,
+    int16_t *bpf_x_prev_q5) {
   *env_phase = 0U;
   *env16 = 0U;
   *env_prev_gate = false;
@@ -263,10 +355,11 @@ static void reset_mode_state(
     *echo_pos = 0U;
     *echo_stretch = 0U;
     *echo_out = 128U;
-  } else if (mode == COMBO_MODE_RND_VCF) {
-    clear_vcf_buf_midscale();
+  } else if (mode == COMBO_MODE_RND_BPF) {
     rc4_init();
-    *vcf_pos = 0U;
+    *(volatile int32_t *)&bpf_svf->lp_acc = 0L;
+    *(volatile int32_t *)&bpf_svf->bp_acc = 0L;
+    *bpf_x_prev_q5 = 0;
   }
 }
 
@@ -325,11 +418,14 @@ int main(void) {
   uint16_t echo_pos = 0U;
   uint8_t echo_stretch = 0U;
   uint8_t echo_out = 128U;
-  uint16_t vcf_pos = 0U;
+  svf_bpf_t bpf_svf;
+  *(volatile int32_t *)&bpf_svf.lp_acc = 0L;
+  *(volatile int32_t *)&bpf_svf.bp_acc = 0L;
+  int16_t bpf_x_prev_q5 = 0;
 
   reset_mode_state(
       mode, &env_phase, &env16, &env_prev_gate,
-      &echo_pos, &echo_stretch, &echo_out, &vcf_pos);
+      &echo_pos, &echo_stretch, &echo_out, &bpf_svf, &bpf_x_prev_q5);
 
   TCB0_CTRLA = 0x00;
   TCB0_CTRLB = TCB_CNTMODE_INT_gc;
@@ -384,7 +480,7 @@ int main(void) {
     if (changed) {
       reset_mode_state(
           mode, &env_phase, &env16, &env_prev_gate,
-          &echo_pos, &echo_stretch, &echo_out, &vcf_pos);
+          &echo_pos, &echo_stretch, &echo_out, &bpf_svf, &bpf_x_prev_q5);
       TCB0_INTFLAGS = TCB_CAPT_bm;
     }
 
@@ -421,44 +517,28 @@ int main(void) {
       break;
     }
 
-    case COMBO_MODE_RND_VCF: {
-      // 4 = rand + vcf*:
-      //   full 32 kHz RC4 white noise -> vcf:A, cutoff = K + B.
+    case COMBO_MODE_RND_BPF: {
+      // 4 = rand + bpf* ("C" -> C(bpf)):
+      //   full 32 kHz RC4 white noise -> 64 kHz 2x-oversampled SVF BPF*
+      //   (cutoff = K + B across 35 Hz..8.96 kHz; Resonance Q = physical C, Q=2..14).
       uint8_t noise_f = rc4_next_byte();
-      uint16_t cutoff = (uint16_t)in_k + (uint16_t)in_b;
-      if (cutoff > 255U) {
-        cutoff = 255U;
+      int16_t x_cur_q5 = ((int16_t)noise_f - 128) << 5;
+      int16_t x_mid_q5 = (int16_t)(((int32_t)bpf_x_prev_q5 + (int32_t)x_cur_q5) >> 1);
+      bpf_x_prev_q5 = x_cur_q5;
+
+      uint16_t kb10 = adc_k + adc_b;
+      if (kb10 > 1023U) {
+        kb10 = 1023U;
       }
-      uint16_t n = (uint16_t)VCF_TAP_STEP[cutoff >> 2];
+      uint8_t c8 = (uint8_t)(adc_c >> 2);
+      uint16_t f_u16 = lookup_svf_f_u16(kb10);
+      uint16_t q2_u16 = SVF_Q_U16[c8];
 
-      vcf_pos = (vcf_pos + 1U) & VCF_RING_MASK;
-      g_buf[vcf_pos] = noise_f;
+      (void)svf_bpf_substep(&bpf_svf, x_mid_q5, f_u16, q2_u16);
+      int16_t bp_cur = svf_bpf_substep(&bpf_svf, x_cur_q5, f_u16, q2_u16);
 
-      uint16_t p1 = (vcf_pos - n) & VCF_RING_MASK;
-      uint16_t p2 = (p1 - n) & VCF_RING_MASK;
-      uint16_t p3 = (p2 - n) & VCF_RING_MASK;
-      uint16_t p4 = (p3 - n) & VCF_RING_MASK;
-      uint16_t p5 = (p4 - n) & VCF_RING_MASK;
-      uint16_t p6 = (p5 - n) & VCF_RING_MASK;
-      uint16_t p7 = (p6 - n) & VCF_RING_MASK;
-
-      int16_t pos_sum = (int16_t)noise_f +
-                        ((int16_t)g_buf[p1] << 1) +
-                        ((int16_t)g_buf[p2] << 1) +
-                        (int16_t)g_buf[p3];
-      int16_t neg_sum = (int16_t)g_buf[p4] +
-                        ((int16_t)g_buf[p5] << 1) +
-                        ((int16_t)g_buf[p6] << 1) +
-                        (int16_t)g_buf[p7];
-
-      int16_t z = (pos_sum - neg_sum) >> 2;
-      if (z > 127) {
-        z = 127;
-      } else if (z < -127) {
-        z = -127;
-      }
-      next_dac = (uint8_t)(128 + z);
-      next_l = (z > 0);
+      int16_t out_q5 = (int16_t)(mul_s16_u16_32(bp_cur, SVF_BP_GAIN_U16[c8]) >> 16);
+      next_dac = q5_to_dac8(out_q5, &next_l);
       break;
     }
 

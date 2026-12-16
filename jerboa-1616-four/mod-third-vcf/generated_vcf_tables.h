@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 // 2x-oversampled (64000 Hz) Chamberlin SVF cutoff coefficient f = 2*sin(pi*fc/64000) in Q16.
-static const uint16_t SVF_F_U16[513] = {
+static const uint16_t __attribute__((unused)) SVF_F_U16[513] = {
   /*   0:    35.0 Hz (f=0.00344) */   225U,
   /*   1:    35.4 Hz (f=0.00347) */   228U,
   /*   2:    35.8 Hz (f=0.00351) */   230U,
@@ -522,7 +522,7 @@ static const uint16_t SVF_F_U16[513] = {
 };
 
 // 2-pole damping q = 1/Q in Q16 (C=0 -> Q=2.0, C=255 -> Q=14.0).
-static const uint16_t SVF_Q_U16[256] = {
+static const uint16_t __attribute__((unused)) SVF_Q_U16[256] = {
   /*   0: Q= 2.00 */ 32768U,
   /*   1: Q= 2.02 */ 32519U,
   /*   2: Q= 2.03 */ 32272U,
@@ -782,7 +782,7 @@ static const uint16_t SVF_Q_U16[256] = {
 };
 
 // Per-stage damping q_s in Q16 for cascaded 4-pole LPF4 (Q_s = 1.30 .. 3.50).
-static const uint16_t SVF_Q4_U16[256] = {
+static const uint16_t __attribute__((unused)) SVF_Q4_U16[256] = {
   /*   0: Qs=1.30 (Qtot= 1.69) */ 50412U,
   /*   1: Qs=1.31 (Qtot= 1.70) */ 50217U,
   /*   2: Qs=1.31 (Qtot= 1.72) */ 50022U,
@@ -1042,7 +1042,7 @@ static const uint16_t SVF_Q4_U16[256] = {
 };
 
 // Bandpass output gain normalization in Q16 so peak BPF level stays balanced across Q.
-static const uint16_t SVF_BP_GAIN_U16[256] = {
+static const uint16_t __attribute__((unused)) SVF_BP_GAIN_U16[256] = {
   /*   0: g=0.9500 */ 62259U,
   /*   1: g=0.9500 */ 62259U,
   /*   2: g=0.9500 */ 62259U,

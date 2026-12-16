@@ -293,7 +293,7 @@ third/vcf.hex: mod-third-vcf/vcf.c firmware/jerboa1616.h firmware/jerboa_third.h
 third/amp.hex: mod-third-amp/amp.c firmware/jerboa1616.h firmware/jerboa_third.h $(AVRLINK)
 	$(call build_third_hex,mod-third-amp/amp.c,)
 
-third/misc.hex: mod-third-misc/misc.c firmware/jerboa1616.h firmware/jerboa_third.h $(AVRLINK)
+third/misc.hex: mod-third-misc/misc.c firmware/jerboa1616.h firmware/jerboa_third.h mod-vfo1/generated_vfo1_tables.h $(AVRLINK)
 	$(call build_third_hex,mod-third-misc/misc.c,)
 
 third/quantizer.hex: mod-third-quantizer/quantizer.c firmware/jerboa1616.h firmware/jerboa_third.h mod-mod3/generated_mod3_tables.h $(AVRLINK)
@@ -330,7 +330,7 @@ mod-third-triangle/generated_triangle_tables.h: cmd/make-triangle-tables/main.go
 third/triangle.hex: mod-third-triangle/triangle.c firmware/jerboa1616.h firmware/jerboa_third.h mod-third-triangle/generated_triangle_tables.h $(AVRLINK)
 	$(call build_third_hex,mod-third-triangle/triangle.c,)
 
-third/combo.hex: mod-third-combo/combo.c firmware/jerboa1616.h firmware/jerboa_third.h mod-vfo1/generated_vfo1_tables.h $(AVRLINK)
+third/combo.hex: mod-third-combo/combo.c firmware/jerboa1616.h firmware/jerboa_third.h mod-vfo1/generated_vfo1_tables.h mod-third-vcf/generated_vcf_tables.h $(AVRLINK)
 	$(call build_third_hex,mod-third-combo/combo.c,)
 
 # ---------------------------------------------------------------------------

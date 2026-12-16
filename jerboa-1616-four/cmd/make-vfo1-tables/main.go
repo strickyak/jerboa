@@ -48,7 +48,7 @@ func main() {
 	fmt.Println()
 	fmt.Printf("// Sample rate: %.0f Hz, VREF: %.2f V, 1.00 V/octave (%.2f octaves per 0..1023 input)\n",
 		SampleRateHz, VRefVolts, VRefVolts)
-	fmt.Println("static const uint8_t SIN_TABLE[256] = {")
+	fmt.Println("static const uint8_t __attribute__((unused)) SIN_TABLE[256] = {")
 	for i := 0; i < SinEntries; i++ {
 		angle := (float64(i) / float64(SinEntries-1)) * (math.Pi / 2.0)
 		val := int(math.Round(math.Sin(angle) * 255.0))
@@ -63,7 +63,7 @@ func main() {
 	fmt.Println("};")
 	fmt.Println()
 
-	fmt.Println("static const uint32_t LFO_STEP_TABLE[769] = {")
+	fmt.Println("static const uint32_t __attribute__((unused)) LFO_STEP_TABLE[769] = {")
 	for i := 0; i < StepEntries; i++ {
 		volts := (float64(4*i) / ADCMax10Bit) * VRefVolts
 		hz := LFOBaseHz * math.Pow(2.0, volts)
@@ -76,7 +76,7 @@ func main() {
 	fmt.Println("};")
 	fmt.Println()
 
-	fmt.Println("static const uint32_t VFO_STEP_TABLE[769] = {")
+	fmt.Println("static const uint32_t __attribute__((unused)) VFO_STEP_TABLE[769] = {")
 	for i := 0; i < StepEntries; i++ {
 		volts := (float64(4*i) / ADCMax10Bit) * VRefVolts
 		hz := VFOBaseHz * math.Pow(2.0, volts)

@@ -53,7 +53,7 @@ func main() {
 
 	fmt.Printf("// 2x-oversampled (%.0f Hz) Chamberlin SVF cutoff coefficient f = 2*sin(pi*fc/%.0f) in Q16.\n",
 		OversampleRateHz, OversampleRateHz)
-	fmt.Println("static const uint16_t SVF_F_U16[513] = {")
+	fmt.Println("static const uint16_t __attribute__((unused)) SVF_F_U16[513] = {")
 	for i := 0; i <= 512; i++ {
 		fc := MinCutoffHz * math.Pow(2.0, OctaveSpan*(float64(i)/512.0))
 		f := 2.0 * math.Sin(math.Pi*fc/OversampleRateHz)
@@ -63,7 +63,7 @@ func main() {
 	fmt.Println()
 
 	fmt.Println("// 2-pole damping q = 1/Q in Q16 (C=0 -> Q=2.0, C=255 -> Q=14.0).")
-	fmt.Println("static const uint16_t SVF_Q_U16[256] = {")
+	fmt.Println("static const uint16_t __attribute__((unused)) SVF_Q_U16[256] = {")
 	for i := 0; i < 256; i++ {
 		t := float64(i) / 255.0
 		qRes := MinQ2Pole * math.Pow(MaxQ2Pole/MinQ2Pole, t)
@@ -74,7 +74,7 @@ func main() {
 	fmt.Println()
 
 	fmt.Println("// Per-stage damping q_s in Q16 for cascaded 4-pole LPF4 (Q_s = 1.30 .. 3.50).")
-	fmt.Println("static const uint16_t SVF_Q4_U16[256] = {")
+	fmt.Println("static const uint16_t __attribute__((unused)) SVF_Q4_U16[256] = {")
 	for i := 0; i < 256; i++ {
 		t := float64(i) / 255.0
 		qs := MinQStage4Pole * math.Pow(MaxQStage4Pole/MinQStage4Pole, t)
@@ -85,7 +85,7 @@ func main() {
 	fmt.Println()
 
 	fmt.Println("// Bandpass output gain normalization in Q16 so peak BPF level stays balanced across Q.")
-	fmt.Println("static const uint16_t SVF_BP_GAIN_U16[256] = {")
+	fmt.Println("static const uint16_t __attribute__((unused)) SVF_BP_GAIN_U16[256] = {")
 	for i := 0; i < 256; i++ {
 		t := float64(i) / 255.0
 		qRes := MinQ2Pole * math.Pow(MaxQ2Pole/MinQ2Pole, t)

@@ -1,46 +1,42 @@
-// misc.c - Third-Generation Slew, Sample-Hold, ADSR Envelope & Random Noise
-// (`third/misc.hex`) for jerboa-1616-four (ATtiny1616-MNR @ 20 MHz, 32 kHz).
+// misc.c - Third-Generation Slew, Sample-Hold, ADSR Envelope, Random Noise,
+// & Self-Clocked Random Sample-and-Hold (`third/misc.hex`)
+// for jerboa-1616-four (ATtiny1616-MNR @ 20 MHz, 32.0 kHz sample rate).
 //
 // Octal modes (R=4, Y=2, G=1; steady continuous 10% PWM on R/Y/G LEDs;
 // instant UPDI mode switch via g_updi_mailbox.req_mode @ 0x3800):
-//   1 (001, g  ) : SLEW - Slew limiter / portamento glide (default)
-//   2 (010, y  ) : HOLD - Sample & Hold / Track & Hold
-//   4 (100, r  ) : ADSR - Gate-triggered Attack-Decay-Sustain-Release envelope
-//   7 (111, ryg) : RAND - RC4 White Noise & Variable-Rate Stepped Random CV
-//
-// Inputs (8-bit ADC0 against internal VREF = +4.34 V):
-//   K (PA5 / AIN5): Glide speed (SLEW), sample threshold bias (HOLD),
-//                   ADR duration (ADSR), noise S&H rate divider (RAND)
-//   A (PA7 / AIN7): Target CV (SLEW) or signal/CV to sample (HOLD)
-//   B (PA4 / AIN4): Glide rate CV (SLEW), sample gate/trigger (HOLD),
-//                   envelope gate > +2.17 V (ADSR)
-//
-// Outputs:
-//   F (PA6 / DAC0.OUT): Slewed CV, held CV, unipolar ADSR envelope CV, or
-//                       RC4 random noise / stepped random CV (0 .. +4.34 V)
-//   L (PB4 + White LED): Slewing indicator (SLEW), holding indicator (HOLD),
-//                        active gate (ADSR), or sparse random triggers (RAND)
+//   1 (001, g  ) : SLEW     - Slew limiter / portamento glide (default)
+//   2 (010, y  ) : HOLD     - Track & Hold (tracks A while K+B is high; holds while K+B is low)
+//   3 (011, yg ) : HOLDE    - Rising-Edge Sample & Hold (latches A on K+B rising edge)
+//   4 (100, r  ) : ADSR     - Gate-triggered Attack-Decay-Sustain-Release envelope
+//   5 (101, rg ) : RAND     - RC4 White Noise & Variable-Rate Stepped Random CV
+//   7 (111, ryg) : RND_HOLD - RAND(A) + LFO_SQUARE(K+B) + HOLDE(A=RAND, B=LFO_SQUARE)
 
 #include "../firmware/jerboa_third.h"
+#include "../mod-vfo1/generated_vfo1_tables.h"
 
 #define TCB0_PERIOD_32KHZ (625U - 1U)
 
 enum {
-  MISC_MODE_SLEW = 1U, // 001: g
-  MISC_MODE_HOLD = 2U, // 010: y
-  MISC_MODE_ADSR = 4U, // 100: r
-  MISC_MODE_RAND = 7U, // 111: ryg
+  MISC_MODE_SLEW     = 1U, // 001: g
+  MISC_MODE_HOLD     = 2U, // 010: y
+  MISC_MODE_HOLDE    = 3U, // 011: yg
+  MISC_MODE_ADSR     = 4U, // 100: r
+  MISC_MODE_RAND     = 5U, // 101: rg
+  MISC_MODE_RND_HOLD = 7U, // 111: ryg
 };
 
 #define MISC_VALID_MASK \
   ((uint8_t)((1U << MISC_MODE_SLEW) | (1U << MISC_MODE_HOLD) | \
-             (1U << MISC_MODE_ADSR) | (1U << MISC_MODE_RAND)))
+             (1U << MISC_MODE_HOLDE) | (1U << MISC_MODE_ADSR) | \
+             (1U << MISC_MODE_RAND) | (1U << MISC_MODE_RND_HOLD)))
 
-static const uint8_t MISC_MODE_ORDER[4] = {
+static const uint8_t MISC_MODE_ORDER[6] = {
     MISC_MODE_SLEW,
     MISC_MODE_HOLD,
+    MISC_MODE_HOLDE,
     MISC_MODE_ADSR,
     MISC_MODE_RAND,
+    MISC_MODE_RND_HOLD,
 };
 
 // RC4 Pseudo-Random Byte Generator (from mod2.c / jerboa-attiny85 random.h).
@@ -79,6 +75,27 @@ static uint8_t rc4_next_byte(void) {
   g_rc4_x = x;
   g_rc4_y = y;
   return g_rc4_state[(uint8_t)(sx + sy)];
+}
+
+static inline uint32_t lookup_lfo_step(uint16_t sum10) {
+  if (sum10 > 3071U) {
+    sum10 = 3071U;
+  }
+  uint16_t idx = sum10 >> 2;
+  uint8_t frac = (uint8_t)(sum10 & 3U);
+
+  uint32_t d0 = LFO_STEP_TABLE[idx];
+  uint32_t d1 = LFO_STEP_TABLE[idx + 1U];
+
+  uint32_t diff = d1 - d0;
+  uint32_t step = d0;
+  if (frac & 2U) {
+    step += (diff >> 1);
+  }
+  if (frac & 1U) {
+    step += (diff >> 2);
+  }
+  return step;
 }
 
 // Maximum 8.8 fixed-point slew change per 32 kHz tick (full-scale = 65280):
@@ -156,11 +173,14 @@ int main(void) {
 
   uint16_t slew16 = (uint16_t)in_a << 8;
   uint8_t hold_val = in_a;
+  bool holde_high = (((uint16_t)in_b + (uint16_t)in_k) >= 0xE0U);
   uint8_t env_phase = 0U;
   uint16_t env16 = 0U;
   bool env_prev_gate = false;
   uint16_t rand_wait = 0U;
   uint8_t rand_val = rc4_next_byte();
+  uint32_t lfo_phase = 0U;
+  uint8_t sh_val = rand_val;
 
   TCB0_CTRLA = 0x00;
   TCB0_CTRLB = TCB_CNTMODE_INT_gc;
@@ -204,7 +224,7 @@ int main(void) {
     }
 
     if (third_poll_push_mode(
-            &mode, &rgb_on_mask, &btn_stable, &debounce_cnt, MISC_MODE_ORDER, 4U)) {
+            &mode, &rgb_on_mask, &btn_stable, &debounce_cnt, MISC_MODE_ORDER, 6U)) {
       changed = true;
     }
 
@@ -213,13 +233,21 @@ int main(void) {
         slew16 = (uint16_t)in_a << 8;
       } else if (mode == MISC_MODE_HOLD) {
         hold_val = in_a;
+      } else if (mode == MISC_MODE_HOLDE) {
+        hold_val = in_a;
+        holde_high = (((uint16_t)in_b + (uint16_t)in_k) >= 0xE0U);
       } else if (mode == MISC_MODE_ADSR) {
         env_phase = 0U;
         env16 = 0U;
         env_prev_gate = false;
+      } else if (mode == MISC_MODE_RAND) {
+        rand_wait = 0U;
+        rand_val = rc4_next_byte();
       } else {
         rand_wait = 0U;
         rand_val = rc4_next_byte();
+        lfo_phase = 0U;
+        sh_val = rand_val;
       }
     }
 
@@ -257,6 +285,7 @@ int main(void) {
     }
 
     case MISC_MODE_HOLD: {
+      // Track & Hold: tracks A while (K + B) >= 0xE0, holds while (K + B) is low.
       bool sample_now = ((uint16_t)in_b + (uint16_t)in_k) >= 0xE0U;
       if (sample_now) {
         hold_val = in_a;
@@ -265,6 +294,24 @@ int main(void) {
         next_l = true;
       }
       next_dac = hold_val;
+      break;
+    }
+
+    case MISC_MODE_HOLDE: {
+      // Rising-edge Sample & Hold: latches one snapshot of A onto F when (K + B)
+      // rises >= 0xE0, and re-arms once (K + B) falls < 0xD0 (Schmitt hysteresis
+      // prevents chatter on slow analog LFO waves). L emits the Schmitt gate.
+      uint16_t kb = (uint16_t)in_b + (uint16_t)in_k;
+      if (!holde_high) {
+        if (kb >= 0xE0U) {
+          holde_high = true;
+          hold_val = in_a;
+        }
+      } else if (kb < 0xD0U) {
+        holde_high = false;
+      }
+      next_dac = hold_val;
+      next_l = holde_high;
       break;
     }
 
@@ -283,6 +330,39 @@ int main(void) {
       }
       next_dac = rand_val;
       next_l = (rand_val > 240U);
+      break;
+    }
+
+    case MISC_MODE_RND_HOLD: {
+      // ryg = RAND(A) + LFO_SQUARE(K+B) + HOLD(A from RAND, B from LFO_SQUARE):
+      //   1. RAND(A): RC4 random byte generator with rate divider controlled by physical A
+      //      (unpatched A = 0 V -> full 32 kHz uniform random stream).
+      uint16_t wait_limit = 0U;
+      if (in_a > 32U) {
+        uint16_t d = (uint16_t)(in_a - 32U);
+        wait_limit = d + (d << 1); // 3 * (in_a - 32)
+      }
+      if (rand_wait >= wait_limit) {
+        rand_wait = 0U;
+        rand_val = rc4_next_byte();
+      } else {
+        rand_wait++;
+      }
+
+      //   2. LFO_SQUARE(K+B): 1.00 V/oct LFO clock (0.25 Hz @ 0 V, 5.06 Hz @ +4.34 V,
+      //      up to 102.5 Hz @ +8.68 V summed).
+      uint16_t k10 = ((uint16_t)in_k << 2) | (uint16_t)(in_k >> 6);
+      uint16_t b10 = ((uint16_t)in_b << 2) | (uint16_t)(in_b >> 6);
+      uint32_t prev_phase = lfo_phase;
+      lfo_phase += lookup_lfo_step(k10 + b10);
+
+      //   3. Rising-edge HOLD: latch one clean random voltage from RAND(A) onto F at
+      //      each LFO_SQUARE rising edge, and emit the 50:50 LFO_SQUARE gate on L!
+      if (lfo_phase < prev_phase) {
+        sh_val = rand_val;
+      }
+      next_dac = sh_val;
+      next_l = ((lfo_phase & 0x80000000UL) == 0U);
       break;
     }
 
