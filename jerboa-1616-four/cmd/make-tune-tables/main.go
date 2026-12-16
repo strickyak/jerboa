@@ -2,8 +2,8 @@
 // variable-duration tables (against ATtiny1616 internal VREF = +4.34 V) for
 // the Third-Generation TUNE module (`third/tune.hex`):
 //   - JESU   (1, g): J. S. Bach — "Jesu, Joy of Man's Desiring" (BWV 147)
-//   - ODE    (2, y): L. van Beethoven — "Ode to Joy / An die Freude" (Symphony No. 9)
-//   - MOZART (4, r): W. A. Mozart — "Eine kleine Nachtmusik" (K. 525, I. Allegro)
+//   - FREUDE (2, y): L. van Beethoven — "An die Freude / Ode to Joy" (Symphony No. 9)
+//   - NACHT  (4, r): W. A. Mozart — "Eine kleine Nachtmusik" (K. 525, I. Allegro)
 //
 // Duration units (`dur`) are measured in sixteenth-note sub-beats:
 //   1 = sixteenth, 2 = eighth (or Jesu triplet eighth), 4 = quarter,
@@ -204,7 +204,7 @@ func main() {
 	fmt.Println("} tune_event_t;")
 	fmt.Println()
 	emitTable("TUNE_JESU", "TUNE_JESU_LEN", jesuEvents)
-	emitTable("TUNE_ODE", "TUNE_ODE_LEN", odeEvents)
-	emitTable("TUNE_MOZART", "TUNE_MOZART_LEN", mozartEvents)
+	emitTable("TUNE_FREUDE", "TUNE_FREUDE_LEN", odeEvents)
+	emitTable("TUNE_NACHT", "TUNE_NACHT_LEN", mozartEvents)
 	fmt.Println("#endif // GENERATED_TUNE_TABLES_H_")
 }

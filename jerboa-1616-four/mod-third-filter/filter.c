@@ -3,15 +3,15 @@
 //
 // Octal modes (R=4, Y=2, G=1; steady continuous 10% PWM on R/Y/G LEDs;
 // instant UPDI mode switch via g_updi_mailbox.req_mode @ 0x3800):
-//   1 (001, g ) : ECHO   - Digital feedback delay line (47 ms .. 1.50 s, default)
-//   2 (010, y ) : VCF    - 8-tap resonant wavelet bandpass filter (31 Hz .. 4 kHz)
-//   5 (101, rg) : VCA_2Q - 2-quadrant unsigned envelope / volume VCA
-//   6 (110, ry) : VCA_4Q - 4-quadrant bipolar VCA / ring modulator (B - K)
+//   1 (001, g ) : ECHO - Digital feedback delay line (47 ms .. 1.50 s, default)
+//   2 (010, y ) : VCF  - 8-tap resonant wavelet bandpass filter (31 Hz .. 4 kHz)
+//   5 (101, rg) : VCA2 - 2-quadrant unsigned envelope / volume VCA
+//   6 (110, ry) : VCA4 - 4-quadrant bipolar VCA / ring modulator (B - K)
 //
 // Inputs (8-bit ADC0 against internal VREF = +4.34 V):
-//   K (PA5 / AIN5): Delay time (ECHO), cutoff (VCF), gain bias (VCA_2Q), carrier balance (VCA_4Q)
+//   K (PA5 / AIN5): Delay time (ECHO), cutoff (VCF), gain bias (VCA2), carrier balance (VCA4)
 //   A (PA7 / AIN7): Audio input (centered around +2.17 V mid-rail)
-//   B (PA4 / AIN4): Delay CV (ECHO), cutoff CV (VCF), envelope CV (VCA_2Q), modulator (VCA_4Q)
+//   B (PA4 / AIN4): Delay CV (ECHO), cutoff CV (VCF), envelope CV (VCA2), modulator (VCA4)
 //
 // Outputs:
 //   F (PA6 / DAC0.OUT): Processed 8-bit analog audio output (0 .. +4.34 V)
@@ -25,21 +25,21 @@
 #define VCF_RING_MASK 1023U
 
 enum {
-  FILTER_MODE_ECHO   = 1U, // 001: g
-  FILTER_MODE_VCF    = 2U, // 010: y
-  FILTER_MODE_VCA_2Q = 5U, // 101: rg
-  FILTER_MODE_VCA_4Q = 6U, // 110: ry
+  FILTER_MODE_ECHO = 1U, // 001: g
+  FILTER_MODE_VCF  = 2U, // 010: y
+  FILTER_MODE_VCA2 = 5U, // 101: rg
+  FILTER_MODE_VCA4 = 6U, // 110: ry
 };
 
 #define FILTER_VALID_MASK \
   ((uint8_t)((1U << FILTER_MODE_ECHO) | (1U << FILTER_MODE_VCF) | \
-             (1U << FILTER_MODE_VCA_2Q) | (1U << FILTER_MODE_VCA_4Q)))
+             (1U << FILTER_MODE_VCA2) | (1U << FILTER_MODE_VCA4)))
 
 static const uint8_t FILTER_MODE_ORDER[4] = {
     FILTER_MODE_ECHO,
     FILTER_MODE_VCF,
-    FILTER_MODE_VCA_2Q,
-    FILTER_MODE_VCA_4Q,
+    FILTER_MODE_VCA2,
+    FILTER_MODE_VCA4,
 };
 
 // Shared 1,500-byte SRAM audio buffer (ECHO uses 1,500 B; VCF uses 1,024 B ring).
@@ -245,7 +245,7 @@ int main(void) {
       break;
     }
 
-    case FILTER_MODE_VCA_2Q: {
+    case FILTER_MODE_VCA2: {
       int16_t a = (int16_t)in_a - 128;
       int16_t g = (int16_t)in_b + (int16_t)in_k - 4;
       if (g < 0) {
@@ -259,7 +259,7 @@ int main(void) {
       break;
     }
 
-    default: { // FILTER_MODE_VCA_4Q (ry)
+    default: { // FILTER_MODE_VCA4 (ry)
       int16_t a = (int16_t)in_a - 128;
       int16_t b = (int16_t)in_b - (int16_t)in_k;
       int16_t z = (int16_t)((a * b) >> 7);

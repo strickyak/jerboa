@@ -88,9 +88,9 @@ static const tune_event_t TUNE_JESU[TUNE_JESU_LEN] = {
   { 152U,       2U }, // [71] G2  s=31 (2.58V, dur=2/16)
 };
 
-#define TUNE_ODE_LEN 62U
+#define TUNE_FREUDE_LEN 62U
 
-static const tune_event_t TUNE_ODE[TUNE_ODE_LEN] = {
+static const tune_event_t TUNE_FREUDE[TUNE_FREUDE_LEN] = {
   { 113U,       4U }, // [ 0] B   s=23 (1.92V, dur=4/16)
   { 113U,       4U }, // [ 1] B   s=23 (1.92V, dur=4/16)
   { 118U,       4U }, // [ 2] C2  s=24 (2.00V, dur=4/16)
@@ -155,9 +155,9 @@ static const tune_event_t TUNE_ODE[TUNE_ODE_LEN] = {
   {  93U,       8U }, // [61] G   s=19 (1.58V, dur=8/16)
 };
 
-#define TUNE_MOZART_LEN 70U
+#define TUNE_NACHT_LEN 70U
 
-static const tune_event_t TUNE_MOZART[TUNE_MOZART_LEN] = {
+static const tune_event_t TUNE_NACHT[TUNE_NACHT_LEN] = {
   {  93U,       4U }, // [ 0] G   s=19 (1.58V, dur=4/16)
   { TUNE_REST,  2U }, // [ 1] REST   (dur=2/16)
   {  69U,       2U }, // [ 2] D   s=14 (1.17V, dur=2/16)

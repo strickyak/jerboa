@@ -651,19 +651,20 @@
 
           fillStrokeRoundRect(rect.x, rect.y, rect.w, rect.h, 6, fill, stroke, lw);
 
+          const compactTile = rect.h <= 23;
           const maxLabelW = g.showRYG ? rect.w - 48 : rect.w - 20;
           ctx.font = g.monoLabel
-            ? "700 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-            : "600 12.5px -apple-system, BlinkMacSystemFont, sans-serif";
+            ? (compactTile ? "700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" : "700 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace")
+            : (compactTile ? "600 11.5px -apple-system, BlinkMacSystemFont, sans-serif" : "600 12.5px -apple-system, BlinkMacSystemFont, sans-serif");
           ctx.fillStyle = isSelected ? "#ffffff" : "#e6edf3";
           ctx.fillText(
             truncateText(t.label, maxLabelW),
             rect.x + 10,
-            rect.y + Math.round(rect.h / 2) + 4.5
+            rect.y + Math.round(rect.h / 2) + (compactTile ? 4 : 4.5)
           );
 
           if (g.showRYG) {
-            drawOctalRYGDots(rect.x + rect.w - 10, rect.y + rect.h / 2, t.octalLeds, 3.2, 9.5);
+            drawOctalRYGDots(rect.x + rect.w - 10, rect.y + rect.h / 2, t.octalLeds, compactTile ? 2.9 : 3.2, 9.5);
           }
 
           hitRegions.push({

@@ -3,12 +3,12 @@
 //
 // Octal modes (R=4, Y=2, G=1; steady continuous 10% PWM on R/Y/G LEDs;
 // instant UPDI mode switch via g_updi_mailbox.req_mode @ 0x3800):
-//   1 (001, g  ) : MAJ      - Major scale            {0,2,4,5,7,9,11} (default)
-//   2 (010, y  ) : MIN      - Natural Minor scale    {0,2,3,5,7,8,10}
-//   3 (011, yg ) : CHRO     - Chromatic scale        {0..11}
-//   5 (101, rg ) : 5MAJ     - Major Pentatonic       {0,2,4,7,9}
-//   6 (110, ry ) : 5MIN     - Minor Pentatonic       {0,3,5,7,10}
-//   7 (111, ryg) : 12356MIN - Minor 1,2,b3,5,b6      {0,2,3,7,8}
+//   1 (001, g  ) : MAJ    - Major scale            {0,2,4,5,7,9,11} (default)
+//   2 (010, y  ) : MIN    - Natural Minor scale    {0,2,3,5,7,8,10}
+//   3 (011, yg ) : CHROM  - Chromatic scale        {0..11}
+//   5 (101, rg ) : 5MAJ   - Major Pentatonic       {0,2,4,7,9}
+//   6 (110, ry ) : 5MIN   - Minor Pentatonic       {0,3,5,7,10}
+//   7 (111, ryg) : MIN6/9 - Minor 1,2,b3,5,b6      {0,2,3,7,8}
 //
 // Inputs (10-bit ADC0 against internal VREF = +4.34 V = 53 semitones @ 1.00 V/oct):
 //   A + B (PA7 + PA4): Input 1.00 V/octave tone CV (0.00 V .. +4.34 V)
@@ -26,35 +26,35 @@
 #define TRIG_GAP_SAMPLES   64U
 
 enum {
-  QUANT_MODE_MAJ      = 1U, // 001: g
-  QUANT_MODE_MIN      = 2U, // 010: y
-  QUANT_MODE_CHRO     = 3U, // 011: yg
-  QUANT_MODE_5MAJ     = 5U, // 101: rg
-  QUANT_MODE_5MIN     = 6U, // 110: ry
-  QUANT_MODE_12356MIN = 7U, // 111: ryg
+  QUANT_MODE_MAJ   = 1U, // 001: g
+  QUANT_MODE_MIN   = 2U, // 010: y
+  QUANT_MODE_CHROM = 3U, // 011: yg
+  QUANT_MODE_5MAJ  = 5U, // 101: rg
+  QUANT_MODE_5MIN  = 6U, // 110: ry
+  QUANT_MODE_MIN69 = 7U, // 111: ryg (MIN6/9)
 };
 
 #define QUANT_VALID_MASK \
   ((uint8_t)((1U << QUANT_MODE_MAJ) | (1U << QUANT_MODE_MIN) | \
-             (1U << QUANT_MODE_CHRO) | (1U << QUANT_MODE_5MAJ) | \
-             (1U << QUANT_MODE_5MIN) | (1U << QUANT_MODE_12356MIN)))
+             (1U << QUANT_MODE_CHROM) | (1U << QUANT_MODE_5MAJ) | \
+             (1U << QUANT_MODE_5MIN) | (1U << QUANT_MODE_MIN69)))
 
 static const uint8_t QUANT_MODE_ORDER[6] = {
     QUANT_MODE_MAJ,
     QUANT_MODE_MIN,
-    QUANT_MODE_CHRO,
+    QUANT_MODE_CHROM,
     QUANT_MODE_5MAJ,
     QUANT_MODE_5MIN,
-    QUANT_MODE_12356MIN,
+    QUANT_MODE_MIN69,
 };
 
 // 12-bit scale degree bitmasks (bit d = 1 if interval d semitones above tonic is in scale).
-#define MASK12_MAJ      0x0AB5U // {0,2,4,5,7,9,11}
-#define MASK12_MIN      0x05ADU // {0,2,3,5,7,8,10}
-#define MASK12_CHRO     0x0FFFU // {0,1,2,3,4,5,6,7,8,9,10,11}
-#define MASK12_5MAJ     0x0295U // {0,2,4,7,9}
-#define MASK12_5MIN     0x04A9U // {0,3,5,7,10}
-#define MASK12_12356MIN 0x018DU // {0,2,3,7,8}
+#define MASK12_MAJ   0x0AB5U // {0,2,4,5,7,9,11}
+#define MASK12_MIN   0x05ADU // {0,2,3,5,7,8,10}
+#define MASK12_CHROM 0x0FFFU // {0,1,2,3,4,5,6,7,8,9,10,11}
+#define MASK12_5MAJ  0x0295U // {0,2,4,7,9}
+#define MASK12_5MIN  0x04A9U // {0,3,5,7,10}
+#define MASK12_MIN69 0x018DU // {0,2,3,7,8}
 
 static uint8_t g_allowed[MOD3_NUM_SEMITONES];
 
@@ -68,10 +68,10 @@ static uint16_t scale_mask12_for_mode(uint8_t mode) {
     return MASK12_5MAJ;
   case QUANT_MODE_5MIN:
     return MASK12_5MIN;
-  case QUANT_MODE_12356MIN:
-    return MASK12_12356MIN;
+  case QUANT_MODE_MIN69:
+    return MASK12_MIN69;
   default:
-    return MASK12_CHRO;
+    return MASK12_CHROM;
   }
 }
 
@@ -203,13 +203,13 @@ int main(void) {
     init_kc = 1023U;
   }
   uint8_t tonic = update_tonic_hyst(init_kc, 0xFFU);
-  rebuild_allowed_notes(mode, (mode == QUANT_MODE_CHRO) ? 0U : tonic);
+  rebuild_allowed_notes(mode, (mode == QUANT_MODE_CHROM) ? 0U : tonic);
 
   uint16_t init_cv = adc_a + adc_b;
   if (init_cv > 1023U) {
     init_cv = 1023U;
   }
-  uint8_t cur_semi = quantize_cv10(init_cv, 0U, mode == QUANT_MODE_CHRO);
+  uint8_t cur_semi = quantize_cv10(init_cv, 0U, mode == QUANT_MODE_CHROM);
   uint8_t prev_out_semi = cur_semi;
   uint16_t trig_rem = 0U;
   uint8_t trig_gap = 0U;
@@ -275,10 +275,10 @@ int main(void) {
 
     if (changed) {
       tonic = update_tonic_hyst(kc10, tonic);
-      rebuild_allowed_notes(mode, (mode == QUANT_MODE_CHRO) ? 0U : tonic);
+      rebuild_allowed_notes(mode, (mode == QUANT_MODE_CHROM) ? 0U : tonic);
       trig_rem = 0U;
       trig_gap = 0U;
-    } else if (mode != QUANT_MODE_CHRO) {
+    } else if (mode != QUANT_MODE_CHROM) {
       uint8_t new_tonic = update_tonic_hyst(kc10, tonic);
       if (new_tonic != tonic) {
         tonic = new_tonic;
@@ -286,7 +286,7 @@ int main(void) {
       }
     }
 
-    cur_semi = quantize_cv10(cv10, cur_semi, mode == QUANT_MODE_CHRO);
+    cur_semi = quantize_cv10(cv10, cur_semi, mode == QUANT_MODE_CHROM);
     next_dac = SEMI_DAC8[cur_semi];
 
     if (cur_semi != prev_out_semi) {

@@ -22,8 +22,8 @@ func TestCatalogLoadsAndUniqueFingerprints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadCatalog(\"\") failed: %v", err)
 	}
-	if len(cat.Entries) != 43 {
-		t.Fatalf("expected 43 catalog entries (25 single + 12 root + 6 third), got %d", len(cat.Entries))
+	if len(cat.Entries) != 44 {
+		t.Fatalf("expected 44 catalog entries (25 single + 12 root + 7 third), got %d", len(cat.Entries))
 	}
 
 	// Verify every catalog entry has a concise ShortTitle sized for the 1500x800 Canvas UI,
@@ -463,7 +463,7 @@ func TestWebServerAPIEndToEnd(t *testing.T) {
 		t.Fatalf("Board 0 (mockUSB1) [X] after mode switch = %+v, want third/vco.hex mode 1 TRI [g]", gotX)
 	}
 
-	// 7. Third-Generation FILTER: flash + seed mode 2 (y = VCF), then fast-switch to mode 5 (rg = VCA_2Q).
+	// 7. Third-Generation FILTER: flash + seed mode 2 (y = VCF), then fast-switch to mode 5 (rg = VCA2).
 	filterFlashBody := `{"port":"/dev/mockUSB1","assignments":[{"target":"Y","firmwareId":"third/filter.hex","mode":2}]}`
 	res, err = http.Post(ts.URL+"/api/program", "application/json", strings.NewReader(filterFlashBody))
 	if err != nil {
@@ -486,8 +486,8 @@ func TestWebServerAPIEndToEnd(t *testing.T) {
 	_ = json.NewDecoder(res.Body).Decode(&filterSwitchResp)
 	res.Body.Close()
 	if res.StatusCode != http.StatusOK || !filterSwitchResp.Results[0].ModeOnly || filterSwitchResp.Results[0].Bytes != 0 ||
-		filterSwitchResp.Results[0].Mode != 5 || filterSwitchResp.Results[0].ModeLabel != "VCA_2Q" || filterSwitchResp.Results[0].LEDSpec != "rg" {
-		t.Fatalf("expected ModeOnly=true fast UPDI switch to VCA_2Q [rg], got %+v", filterSwitchResp)
+		filterSwitchResp.Results[0].Mode != 5 || filterSwitchResp.Results[0].ModeLabel != "VCA2" || filterSwitchResp.Results[0].LEDSpec != "rg" {
+		t.Fatalf("expected ModeOnly=true fast UPDI switch to VCA2 [rg], got %+v", filterSwitchResp)
 	}
 
 	// 8. Third-Generation ENVELOPE, QUANTIZER, and ARPEGGIO: flash + seed + zero-flash fast mode switch.
@@ -502,9 +502,10 @@ func TestWebServerAPIEndToEnd(t *testing.T) {
 		switchLED   string
 	}{
 		{"Z", "third/envelope.hex", 1, "SLEW", "g", 4, "ADSR", "r"},
-		{"T", "third/quantizer.hex", 2, "MIN", "y", 7, "12356MIN", "ryg"},
+		{"T", "third/quantizer.hex", 3, "CHROM", "yg", 7, "MIN6/9", "ryg"},
 		{"Z", "third/arpeggio.hex", 1, "MAJ_ARP", "g", 5, "EXT_MAJ", "rg"},
-		{"T", "third/tune.hex", 2, "ODE", "y", 4, "MOZART", "r"},
+		{"T", "third/tune.hex", 2, "FREUDE", "y", 4, "NACHT", "r"},
+		{"X", "third/harmonics.hex", 1, "ODD", "g", 4, "ALL", "r"},
 	}
 	for _, tc := range thirdChecks {
 		flashReq := fmt.Sprintf(`{"port":"/dev/mockUSB1","assignments":[{"target":%q,"firmwareId":%q,"mode":%d}]}`,

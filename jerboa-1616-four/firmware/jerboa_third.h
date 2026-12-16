@@ -35,6 +35,7 @@ enum {
   THIRD_MOD_QUANTIZER = 4U,
   THIRD_MOD_ARPEGGIO  = 5U,
   THIRD_MOD_TUNE      = 6U,
+  THIRD_MOD_HARMONICS = 7U,
 };
 
 // Reserve 4 uninitialized bytes in `.updi_mailbox` at SRAM 0x3800..0x3803.

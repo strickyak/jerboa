@@ -4,8 +4,8 @@
 // Octal modes (R=4, Y=2, G=1; steady continuous 10% PWM on R/Y/G LEDs;
 // instant UPDI mode switch via g_updi_mailbox.req_mode @ 0x3800):
 //   1 (001, g) : JESU   - J. S. Bach, "Jesu, Joy of Man's Desiring" (BWV 147, default)
-//   2 (010, y) : ODE    - L. van Beethoven, "Ode to Joy / An die Freude" (Symphony No. 9)
-//   4 (100, r) : MOZART - W. A. Mozart, "Eine kleine Nachtmusik" (K. 525, I. Allegro)
+//   2 (010, y) : FREUDE - L. van Beethoven, "An die Freude / Ode to Joy" (Symphony No. 9)
+//   4 (100, r) : NACHT  - W. A. Mozart, "Eine kleine Nachtmusik" (K. 525, I. Allegro)
 //
 // Inputs (8-bit ADC0 against internal VREF = +4.34 V):
 //   K (PA5 / AIN5): Tempo knob (summed with B)
@@ -25,27 +25,27 @@
 
 enum {
   TUNE_MODE_JESU   = 1U, // 001: g
-  TUNE_MODE_ODE    = 2U, // 010: y
-  TUNE_MODE_MOZART = 4U, // 100: r
+  TUNE_MODE_FREUDE = 2U, // 010: y
+  TUNE_MODE_NACHT  = 4U, // 100: r
 };
 
 #define TUNE_VALID_MASK \
-  ((uint8_t)((1U << TUNE_MODE_JESU) | (1U << TUNE_MODE_ODE) | (1U << TUNE_MODE_MOZART)))
+  ((uint8_t)((1U << TUNE_MODE_JESU) | (1U << TUNE_MODE_FREUDE) | (1U << TUNE_MODE_NACHT)))
 
 static const uint8_t TUNE_MODE_ORDER[3] = {
     TUNE_MODE_JESU,
-    TUNE_MODE_ODE,
-    TUNE_MODE_MOZART,
+    TUNE_MODE_FREUDE,
+    TUNE_MODE_NACHT,
 };
 
 static const tune_event_t *table_for_mode(uint8_t mode, uint8_t *out_len) {
-  if (mode == TUNE_MODE_ODE) {
-    *out_len = TUNE_ODE_LEN;
-    return TUNE_ODE;
+  if (mode == TUNE_MODE_FREUDE) {
+    *out_len = TUNE_FREUDE_LEN;
+    return TUNE_FREUDE;
   }
-  if (mode == TUNE_MODE_MOZART) {
-    *out_len = TUNE_MOZART_LEN;
-    return TUNE_MOZART;
+  if (mode == TUNE_MODE_NACHT) {
+    *out_len = TUNE_NACHT_LEN;
+    return TUNE_NACHT;
   }
   *out_len = TUNE_JESU_LEN;
   return TUNE_JESU;

@@ -52,7 +52,8 @@ THIRD_HEX := \
 	third/envelope.hex \
 	third/quantizer.hex \
 	third/arpeggio.hex \
-	third/tune.hex
+	third/tune.hex \
+	third/harmonics.hex
 
 ALL_HEX := $(ROOT_HEX) $(SINGLE_HEX) $(THIRD_HEX)
 
@@ -293,6 +294,13 @@ mod-third-tune/generated_tune_tables.h: cmd/make-tune-tables/main.go
 
 third/tune.hex: mod-third-tune/tune.c firmware/jerboa1616.h firmware/jerboa_third.h mod-third-tune/generated_tune_tables.h $(AVRLINK)
 	$(call build_third_hex,mod-third-tune/tune.c,)
+
+mod-third-harmonics/generated_harmonics_tables.h: cmd/make-harmonics-tables/main.go
+	@mkdir -p mod-third-harmonics
+	$(GOENV) go run ./cmd/make-harmonics-tables > $@
+
+third/harmonics.hex: mod-third-harmonics/harmonics.c firmware/jerboa1616.h firmware/jerboa_third.h mod-third-harmonics/generated_harmonics_tables.h $(AVRLINK)
+	$(call build_third_hex,mod-third-harmonics/harmonics.c,)
 
 # ---------------------------------------------------------------------------
 # Tests, Cross-Compilation & Hardware Helpers
