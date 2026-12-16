@@ -1,18 +1,20 @@
-// display.c - Four-mode OLED Oscilloscope, 50 Hz..15 kHz Audio FFT & X-Y Lissajous
-// Display for Display MCU "D" (U5, ATtiny1616-MNR @ 20.000 MHz) driving the
-// top-edge 180-deg rotated 128x64 SSD1306 I2C OLED on jerboa-1616-four.
+// display.c - Five-mode OLED Oscilloscope, 50 Hz..15 kHz Audio FFT, X-Y Lissajous
+// & Dual-Channel Voltmeter Display for Display MCU "D" (U5, ATtiny1616-MNR @ 20 MHz)
+// driving the top-edge 180-deg rotated 128x64 SSD1306 I2C OLED on jerboa-1616-four.
 //
-// Debounced PUSH button (SW1 on PC0, active-low, 20 ms debounce) cycles 4 modes
+// Debounced PUSH button (SW1 on PC0, active-low, 20 ms debounce) cycles 5 modes
 // (after a 1.0-second power-up splash screen: JERBOA / -1616-four / strickyak):
-//   Mode 1 (default) : Three stacked screens:
-//                        - Top    (y =  0..17): A vs time
-//                        - Middle (y = 19..36): B vs time
-//                        - Bottom (y = 38..63): Combined (A + B) FFT
-//   Mode 2 (Scope)   : Full-screen dual-trace oscilloscope, A & B vs time (y = 1..62).
-//   Mode 3 (FFT)     : Full-screen combined (A + B) 50 Hz..15 kHz FFT (y = 0..63).
-//   Mode 4 (X-Y Plot): Left 64x64: A vs B analog X-Y plot (Lissajous / stereo phase);
-//                      Right 64x64: A vs time on top (y = 0..30) and B vs time on
-//                      bottom (y = 33..63).
+//   Mode 1 (default)   : Three stacked screens:
+//                          - Top    (y =  0..17): A vs time
+//                          - Middle (y = 19..36): B vs time
+//                          - Bottom (y = 38..63): Combined (A + B) FFT
+//   Mode 2 (Scope)     : Full-screen dual-trace oscilloscope, A & B vs time (y = 1..62).
+//   Mode 3 (FFT)       : Full-screen combined (A + B) 50 Hz..15 kHz FFT (y = 0..63).
+//   Mode 4 (X-Y Plot)  : Left 64x64: A vs B analog X-Y plot (Lissajous / stereo phase);
+//                        Right 64x64: A vs time on top (y = 0..30) and B vs time on
+//                        bottom (y = 33..63).
+//   Mode 5 (Voltmeter) : Fixed-width 3x4 table of {A, B} x {min, mean, max} in Volts
+//                        ("%4.2f", or "4.3+" at the ~4.34 V ADC ceiling).
 
 #include "../firmware/jerboa1616.h"
 #include "../mod-disp-fft/generated_fft_tables.h"
@@ -42,7 +44,8 @@ enum {
   MODE_FULL_SCOPE   = 1, // 2: Full-screen A&B dual-trace scope
   MODE_FULL_FFT     = 2, // 3: Full-screen combined A+B FFT
   MODE_XY_LISSAJOUS = 3, // 4: Left 64x64 A vs B X-Y plot + Right A(t) top & B(t) bottom
-  MODE_COUNT        = 4,
+  MODE_VOLTMETER    = 4, // 5: 3x4 fixed-width Voltmeter table ({A, B} x {min, mean, max})
+  MODE_COUNT        = 5,
 };
 
 // Shared 1,024-byte SRAM workspace (512 x int16_t FFT <-> 128x64 1-bpp OLED fb).
@@ -315,6 +318,15 @@ static inline uint8_t adc_sample8(uint8_t muxpos) {
   uint8_t lo = ADC0_RESL;
   (void)ADC0_RESH;
   return lo;
+}
+
+static inline uint16_t adc_sample10(uint8_t muxpos) {
+  ADC0_MUXPOS = muxpos;
+  ADC0_INTFLAGS = ADC_RESRDY_bm;
+  ADC0_COMMAND = ADC_STCONV_bm;
+  while ((ADC0_INTFLAGS & ADC_RESRDY_bm) == 0U) {
+  }
+  return jerboa_adc_read_res10();
 }
 
 static inline void tcb0_start_period(uint16_t ccmp) {
@@ -944,9 +956,230 @@ static void render_fft_pane(uint8_t y_axis, uint8_t max_bar_px, uint8_t scale_nu
 }
 
 static void draw_mode_badge(uint8_t mode) {
-  // Draws "M1" .. "M4" in top-right corner (x = 121..127, y = 0..4) briefly on mode switch.
+  // Draws "M1" .. "M5" in top-right corner (x = 121..127, y = 0..4) briefly on mode switch.
   uint8_t glyphs[2] = {GLYPH_M, (uint8_t)(GLYPH_1 + mode)};
   draw_label(121U, 0U, glyphs, 2U);
+}
+
+// ---------------------------------------------------------------------------
+// Mode 5: Fixed-Width Dual-Channel Voltmeter ({A, B} x {min, mean, max})
+// ---------------------------------------------------------------------------
+// Strict 6x12 monospace bitmap font (7 px fixed advance = 6 px glyph + 1 px gap),
+// so digits, '.', '+', and labels never shift horizontally as voltages change.
+enum {
+  VM_GLYPH_0 = 0,
+  VM_GLYPH_1 = 1,
+  VM_GLYPH_2 = 2,
+  VM_GLYPH_3 = 3,
+  VM_GLYPH_4 = 4,
+  VM_GLYPH_5 = 5,
+  VM_GLYPH_6 = 6,
+  VM_GLYPH_7 = 7,
+  VM_GLYPH_8 = 8,
+  VM_GLYPH_9 = 9,
+  VM_GLYPH_DOT  = 10, // '.'
+  VM_GLYPH_PLUS = 11, // '+'
+  VM_GLYPH_A    = 12, // 'A'
+  VM_GLYPH_B    = 13, // 'B'
+  VM_GLYPH_I    = 14, // 'I'
+  VM_GLYPH_N_UP = 15, // 'N'
+  VM_GLYPH_M_LO = 16, // 'm'
+  VM_GLYPH_I_LO = 17, // 'i'
+  VM_GLYPH_N_LO = 18, // 'n'
+  VM_GLYPH_E_LO = 19, // 'e'
+  VM_GLYPH_A_LO = 20, // 'a'
+  VM_GLYPH_X_LO = 21, // 'x'
+  VM_GLYPH_SP   = 255
+};
+
+static const uint16_t VM_FONT_6X12[22][6] = {
+    {0x07FEU, 0x0FFFU, 0x0C03U, 0x0C03U, 0x0FFFU, 0x07FEU}, // 0
+    {0x0C04U, 0x0C06U, 0x0FFFU, 0x0FFFU, 0x0C00U, 0x0C00U}, // 1
+    {0x0F06U, 0x0F87U, 0x0CC3U, 0x0C63U, 0x0C3FU, 0x0C1EU}, // 2
+    {0x0606U, 0x0E07U, 0x0C63U, 0x0C63U, 0x0FFFU, 0x079EU}, // 3
+    {0x00F8U, 0x00FCU, 0x00C6U, 0x0FFFU, 0x0FFFU, 0x00C0U}, // 4
+    {0x063FU, 0x0E3FU, 0x0C33U, 0x0C33U, 0x0FF3U, 0x07E3U}, // 5
+    {0x07FEU, 0x0FFFU, 0x0C33U, 0x0C33U, 0x0FF3U, 0x07E2U}, // 6
+    {0x0003U, 0x0F03U, 0x0FC3U, 0x00F3U, 0x003FU, 0x000FU}, // 7
+    {0x079EU, 0x0FFFU, 0x0C63U, 0x0C63U, 0x0FFFU, 0x079EU}, // 8
+    {0x043EU, 0x0C7FU, 0x0C63U, 0x0C63U, 0x0FFFU, 0x07FEU}, // 9
+    {0x0000U, 0x0000U, 0x0E00U, 0x0E00U, 0x0000U, 0x0000U}, // .
+    {0x0060U, 0x0060U, 0x01F8U, 0x01F8U, 0x0060U, 0x0060U}, // +
+    {0x0FFEU, 0x0FFFU, 0x0063U, 0x0063U, 0x0FFFU, 0x0FFEU}, // A
+    {0x0FFFU, 0x0FFFU, 0x0C63U, 0x0C63U, 0x0FFFU, 0x079EU}, // B
+    {0x0C03U, 0x0C03U, 0x0FFFU, 0x0FFFU, 0x0C03U, 0x0C03U}, // I
+    {0x0FFFU, 0x0FFFU, 0x003CU, 0x01E0U, 0x0FFFU, 0x0FFFU}, // N
+    {0x0FF8U, 0x0018U, 0x0FF8U, 0x0FF8U, 0x0018U, 0x0FF0U}, // m
+    {0x0000U, 0x0C18U, 0x0FFBU, 0x0FFBU, 0x0C00U, 0x0000U}, // i
+    {0x0FF8U, 0x0FF8U, 0x0018U, 0x0018U, 0x0FF8U, 0x0FF0U}, // n
+    {0x07F0U, 0x0FF8U, 0x0CD8U, 0x0CD8U, 0x0CF8U, 0x04F0U}, // e
+    {0x0780U, 0x0FD8U, 0x0CD8U, 0x0CD8U, 0x0FF8U, 0x0FE0U}, // a
+    {0x0E18U, 0x0F38U, 0x01E0U, 0x01E0U, 0x0F38U, 0x0E18U}, // x
+};
+
+static void vm_draw_glyph(uint8_t x0, uint8_t y0, uint8_t g) {
+  if (g >= 22U) {
+    return;
+  }
+  for (uint8_t dx = 0U; dx < 6U; dx++) {
+    uint16_t bits = VM_FONT_6X12[g][dx];
+    for (uint8_t dy = 0U; dy < 12U; dy++) {
+      if ((bits & ((uint16_t)1U << dy)) != 0U) {
+        fb_set_pixel((uint8_t)(x0 + dx), (uint8_t)(y0 + dy));
+      }
+    }
+  }
+}
+
+// Strict 17-column x 7-px fixed-width grid (x = 5 + col * 7, spanning x = 5..122).
+static void vm_draw_cell4(uint8_t col0, uint8_t y0, const uint8_t g[4]) {
+  uint8_t x = (uint8_t)(5U + col0 * 7U);
+  for (uint8_t i = 0U; i < 4U; i++) {
+    vm_draw_glyph(x, y0, g[i]);
+    x = (uint8_t)(x + 7U);
+  }
+}
+
+// Converts a 10-bit ADC sample (0..1023 against +4.34 V internal VREF) into
+// 4 fixed-width glyph indices in "%4.2f" format ("0.00" .. "4.33"), or "4.3+"
+// when the reading reaches the maximum detectable ceiling (~4.34 V).
+//
+// Exact rational identity: 434 / 1023 == (14 * 31) / (33 * 31) == 14 / 33!
+// So centivolts = round(v10 * 14 / 33) = (v10 * 14 + 16) / 33 in pure 16-bit int.
+static void vm_format_volts10(uint16_t v10, uint8_t out_g[4]) {
+  if (v10 >= 1022U) {
+    out_g[0] = VM_GLYPH_4;
+    out_g[1] = VM_GLYPH_DOT;
+    out_g[2] = VM_GLYPH_3;
+    out_g[3] = VM_GLYPH_PLUS;
+    return;
+  }
+  uint16_t rem = (uint16_t)(v10 * 14U + 16U);
+
+  uint8_t d0 = 0U;
+  if (rem >= 13200U) {
+    rem = (uint16_t)(rem - 13200U);
+    d0 = 4U;
+  } else if (rem >= 9900U) {
+    rem = (uint16_t)(rem - 9900U);
+    d0 = 3U;
+  } else if (rem >= 6600U) {
+    rem = (uint16_t)(rem - 6600U);
+    d0 = 2U;
+  } else if (rem >= 3300U) {
+    rem = (uint16_t)(rem - 3300U);
+    d0 = 1U;
+  }
+
+  uint8_t d1 = 0U;
+  if (rem >= 2640U) { rem = (uint16_t)(rem - 2640U); d1 |= 8U; }
+  if (rem >= 1320U) { rem = (uint16_t)(rem - 1320U); d1 |= 4U; }
+  if (rem >= 660U)  { rem = (uint16_t)(rem - 660U);  d1 |= 2U; }
+  if (rem >= 330U)  { rem = (uint16_t)(rem - 330U);  d1 |= 1U; }
+
+  uint8_t d2 = 0U;
+  if (rem >= 264U) { rem = (uint16_t)(rem - 264U); d2 |= 8U; }
+  if (rem >= 132U) { rem = (uint16_t)(rem - 132U); d2 |= 4U; }
+  if (rem >= 66U)  { rem = (uint16_t)(rem - 66U);  d2 |= 2U; }
+  if (rem >= 33U)  { d2 |= 1U; }
+
+  out_g[0] = d0;
+  out_g[1] = VM_GLYPH_DOT;
+  out_g[2] = d1;
+  out_g[3] = d2;
+}
+
+typedef struct {
+  uint16_t min_a;
+  uint16_t mean_a;
+  uint16_t max_a;
+  uint16_t min_b;
+  uint16_t mean_b;
+  uint16_t max_b;
+} vm_stats_t;
+
+// Collects 2,048 10-bit (A, B) voltage pairs at 12,804.1 Hz (160.0 ms window,
+// ~5.5 Hz DMM refresh rate — captures 9 full cycles of 55 Hz A1 and averages
+// cleanly via >> 11 with zero 32-bit division).
+static void capture_voltmeter_2048(vm_stats_t *st) {
+  ADC0_CTRLA = ADC_ENABLE_bm | ADC_RESSEL_10BIT_gc;
+  (void)adc_sample10(JERBOA_AIN_A);
+  (void)adc_sample10(JERBOA_AIN_B);
+
+  uint16_t min_a = 1023U, max_a = 0U;
+  uint16_t min_b = 1023U, max_b = 0U;
+  uint32_t sum_a = 0U;
+  uint32_t sum_b = 0U;
+
+  tcb0_start_period(XY_TCB0_CCMP); // 12,804.1 Hz (78.1 us / tick)
+  for (uint16_t i = 0U; i < 2048U; i++) {
+    tcb0_wait_tick();
+    uint16_t va = adc_sample10(JERBOA_AIN_A);
+    uint16_t vb = adc_sample10(JERBOA_AIN_B);
+
+    if (va < min_a) min_a = va;
+    if (va > max_a) max_a = va;
+    sum_a += va;
+
+    if (vb < min_b) min_b = vb;
+    if (vb > max_b) max_b = vb;
+    sum_b += vb;
+
+    if ((i & 15U) == 15U) {
+      poll_push_debounce(1250U);
+      if (g_mode_advance_pending) {
+        break;
+      }
+    }
+  }
+  TCB0_CTRLA = 0x00;
+  ADC0_CTRLA = ADC_ENABLE_bm | ADC_RESSEL_8BIT_gc;
+  (void)adc_sample8(JERBOA_AIN_A);
+
+  st->min_a  = min_a;
+  st->mean_a = (uint16_t)((sum_a + 1024UL) >> 11);
+  st->max_a  = max_a;
+  st->min_b  = min_b;
+  st->mean_b = (uint16_t)((sum_b + 1024UL) >> 11);
+  st->max_b  = max_b;
+}
+
+static void render_voltmeter_mode5(const vm_stats_t *st) {
+  static const uint8_t hdr_mean[4] = {VM_GLYPH_M_LO, VM_GLYPH_E_LO, VM_GLYPH_A_LO, VM_GLYPH_N_LO};
+
+  // Row 0 (y = 2..13): "IN" | "min" | "mean" | "max"
+  vm_draw_glyph(5U,  2U, VM_GLYPH_I);
+  vm_draw_glyph(12U, 2U, VM_GLYPH_N_UP);
+
+  vm_draw_glyph(29U, 2U, VM_GLYPH_M_LO);
+  vm_draw_glyph(36U, 2U, VM_GLYPH_I_LO);
+  vm_draw_glyph(43U, 2U, VM_GLYPH_N_LO);
+
+  vm_draw_cell4(8U,  2U, hdr_mean);
+
+  vm_draw_glyph(99U,  2U, VM_GLYPH_M_LO);
+  vm_draw_glyph(106U, 2U, VM_GLYPH_A_LO);
+  vm_draw_glyph(113U, 2U, VM_GLYPH_X_LO);
+
+  uint8_t cell[4];
+
+  // Row 1 (y = 23..34): "A" | min_a | mean_a | max_a
+  vm_draw_glyph(8U, 23U, VM_GLYPH_A);
+  vm_format_volts10(st->min_a, cell);
+  vm_draw_cell4(3U, 23U, cell);
+  vm_format_volts10(st->mean_a, cell);
+  vm_draw_cell4(8U, 23U, cell);
+  vm_format_volts10(st->max_a, cell);
+  vm_draw_cell4(13U, 23U, cell);
+
+  // Row 2 (y = 46..57): "B" | min_b | mean_b | max_b
+  vm_draw_glyph(8U, 46U, VM_GLYPH_B);
+  vm_format_volts10(st->min_b, cell);
+  vm_draw_cell4(3U, 46U, cell);
+  vm_format_volts10(st->mean_b, cell);
+  vm_draw_cell4(8U, 46U, cell);
+  vm_format_volts10(st->max_b, cell);
+  vm_draw_cell4(13U, 46U, cell);
 }
 
 // ---------------------------------------------------------------------------
@@ -1068,10 +1301,13 @@ int main(void) {
       if (mode >= MODE_COUNT) {
         mode = MODE_TRIPLE_STACK;
       }
-      badge_frames = (mode == MODE_FULL_SCOPE || mode == MODE_XY_LISSAJOUS) ? 24U : 12U;
+      badge_frames = (mode == MODE_FULL_SCOPE || mode == MODE_XY_LISSAJOUS) ? 24U :
+                     ((mode == MODE_VOLTMETER) ? 6U : 12U);
     }
 
-    // 1. Run combined (A + B) FFT in Modes 1 & 3 (skipped in Modes 2 & 4).
+    vm_stats_t vm_st = {0U, 0U, 0U, 0U, 0U, 0U};
+
+    // 1. Run combined (A + B) FFT in Modes 1 & 3 (skipped in Modes 2, 4 & 5).
     if (mode == MODE_TRIPLE_STACK || mode == MODE_FULL_FFT) {
       capture_fft_dual_band();
       if (g_mode_advance_pending) {
@@ -1083,7 +1319,7 @@ int main(void) {
       }
     }
 
-    // 2. Capture 128-pt Scope sweep in Modes 1 & 2, or 256-pt X-Y sweep in Mode 4.
+    // 2. Capture Scope sweep (Modes 1 & 2), X-Y sweep (Mode 4), or Voltmeter window (Mode 5).
     if (mode == MODE_TRIPLE_STACK || mode == MODE_FULL_SCOPE) {
       capture_scope_sweep_128(trig_enable, trig_mux, trig_mid);
       if (g_mode_advance_pending) {
@@ -1091,6 +1327,11 @@ int main(void) {
       }
     } else if (mode == MODE_XY_LISSAJOUS) {
       capture_xy_256(trig_enable, trig_mux, trig_mid);
+      if (g_mode_advance_pending) {
+        continue;
+      }
+    } else if (mode == MODE_VOLTMETER) {
+      capture_voltmeter_2048(&vm_st);
       if (g_mode_advance_pending) {
         continue;
       }
@@ -1118,9 +1359,13 @@ int main(void) {
       render_fft_pane(54U, 53U, 255U, true, 58U);
       break;
 
-    default: // MODE_XY_LISSAJOUS (Mode 4)
+    case MODE_XY_LISSAJOUS:
       render_xy_mode4(&min_a, &max_a, &min_b, &max_b);
       update_scope_trigger(&trig_enable, &trig_mux, &trig_mid, min_a, max_a, min_b, max_b);
+      break;
+
+    default: // MODE_VOLTMETER (Mode 5)
+      render_voltmeter_mode5(&vm_st);
       break;
     }
 
