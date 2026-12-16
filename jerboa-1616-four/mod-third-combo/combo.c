@@ -6,11 +6,11 @@
 // stages receive K = 0.0 V, and downstream stages receive B = 0.0 V unless
 // routed internally from ADSR or via Mode 7's C -> LFO_SIN:B special rule):
 //
-//   1 (001, g  ) : TRI+E*+VCA - tri(A+C) -> vca2(B = adsr*(gate=B, K))  [default]
-//   2 (010, y  ) : SIN+E*+VCA - sin(A+C) -> vca2(B = adsr*(gate=B, K))
+//   1 (001, g  ) : TRI+E*+VCA - tri(A; /2 if C > 2.5V) -> vca2(B = adsr*(gate=B, K))  [default]
+//   2 (010, y  ) : SIN+E*+VCA - sin(A; /2 if C > 2.5V) -> vca2(B = adsr*(gate=B, K))
 //   3 (011, yg ) : ADSR*+VCA2 - external audio A -> vca2(B = adsr*(gate=B, K))
 //   4 (100, r  ) : RAND+BPF*  - rand(32 kHz white noise) -> bpf*(cutoff=K+B, Q=C)
-//   5 (101, rg ) : TRI+ECHO*  - tri(A+B) -> echo*(delay = K)
+//   5 (101, rg ) : TRI+ECHO*  - tri(A+B; /2 if C > 2.5V) -> echo*(delay = K)
 //   6 (110, ry ) : VCA2+ECHO* - vca2(audio=A, gain=B) -> echo*(delay = K)
 //   7 (111, ryg) : LFO:T+T*+S - lfo_tri(A+B) -> lfo_tri*(K) -> lfo_sin(B=C)
 
@@ -396,6 +396,7 @@ int main(void) {
   uint16_t adc_a = jerboa_adc_blocking_read10(JERBOA_AIN_A);
   uint16_t adc_b = jerboa_adc_blocking_read10(JERBOA_AIN_B);
   uint16_t adc_c = jerboa_adc_blocking_read10(JERBOA_AIN_C);
+  bool c_halve = (adc_c > THIRD_C_SUBOCT_MID10);
 
   uint8_t adc_slot = 0U;
   ADC0_MUXPOS = JERBOA_AIN_K;
@@ -466,6 +467,7 @@ int main(void) {
         ADC0_MUXPOS = JERBOA_AIN_C;
       } else {
         adc_c = sample;
+        c_halve = third_update_c_suboct10(sample, c_halve);
         adc_slot = 0U;
         ADC0_MUXPOS = JERBOA_AIN_K;
       }
@@ -491,8 +493,13 @@ int main(void) {
     switch (mode) {
     case COMBO_MODE_TRI_ENV: {
       // 1 = tri + adsr* + vca2:
-      //   tri(pitch = A + C) -> vca2:A, adsr*(gate = B > 2.17 V, speed = K) -> vca2:B.
-      phase1 += lookup_step_table(VFO_STEP_TABLE, adc_a + adc_c);
+      //   tri(pitch = A; halved by -1 octave if C > 2.50 V) -> vca2:A,
+      //   adsr*(gate = B > 2.17 V, speed = K) -> vca2:B.
+      uint32_t step = lookup_step_table(VFO_STEP_TABLE, adc_a);
+      if (c_halve) {
+        step >>= 1;
+      }
+      phase1 += step;
       uint8_t osc_f = synth_triangle(phase1);
       uint8_t env_f = step_adsr(in_b > 128U, in_k, &env_phase, &env16, &env_prev_gate);
       next_dac = eval_vca2(osc_f, env_f, &next_l);
@@ -501,8 +508,13 @@ int main(void) {
 
     case COMBO_MODE_SIN_ENV: {
       // 2 = sin + adsr* + vca2:
-      //   sin(pitch = A + C) -> vca2:A, adsr*(gate = B > 2.17 V, speed = K) -> vca2:B.
-      phase1 += lookup_step_table(VFO_STEP_TABLE, adc_a + adc_c);
+      //   sin(pitch = A; halved by -1 octave if C > 2.50 V) -> vca2:A,
+      //   adsr*(gate = B > 2.17 V, speed = K) -> vca2:B.
+      uint32_t step = lookup_step_table(VFO_STEP_TABLE, adc_a);
+      if (c_halve) {
+        step >>= 1;
+      }
+      phase1 += step;
       uint8_t osc_f = synth_sine(phase1);
       uint8_t env_f = step_adsr(in_b > 128U, in_k, &env_phase, &env16, &env_prev_gate);
       next_dac = eval_vca2(osc_f, env_f, &next_l);
@@ -544,8 +556,12 @@ int main(void) {
 
     case COMBO_MODE_TRI_ECH: {
       // 5 = tri + echo*:
-      //   tri(pitch = A + B, K = 0) -> echo*(delay = K, B = 0).
-      phase1 += lookup_step_table(VFO_STEP_TABLE, adc_a + adc_b);
+      //   tri(pitch = A + B, K = 0; halved by -1 octave if C > 2.50 V) -> echo*(delay = K, B = 0).
+      uint32_t step = lookup_step_table(VFO_STEP_TABLE, adc_a + adc_b);
+      if (c_halve) {
+        step >>= 1;
+      }
+      phase1 += step;
       uint8_t tri_f = synth_triangle(phase1);
       next_dac = step_echo(tri_f, in_k, &echo_pos, &echo_stretch, &echo_out, &next_l);
       break;

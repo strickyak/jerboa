@@ -191,4 +191,32 @@ static inline bool third_poll_push_mode(
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// Universal Third-Gen VCO / LFO Sub-Octave Gate on Input C (> 2.50 V => /2):
+//   Against internal VREF = +4.34 V:
+//     - 10-bit ADC0: (2.50 / 4.34) * 1023 = 589.29 counts (+/-3 count hysteresis)
+//     -  8-bit ADC0: (2.50 / 4.34) *  255 = 146.89 counts (+/-1.5 count hysteresis)
+// ---------------------------------------------------------------------------
+#define THIRD_C_SUBOCT_MID10 589U
+#define THIRD_C_SUBOCT_HI10  592U // >= 2.511 V -> halve VCO/LFO frequency (-1 octave)
+#define THIRD_C_SUBOCT_LO10  586U // <= 2.486 V -> normal VCO/LFO frequency
+
+#define THIRD_C_SUBOCT_MID8  147U
+#define THIRD_C_SUBOCT_HI8   148U // >= 2.519 V -> halve VCO/LFO frequency (-1 octave)
+#define THIRD_C_SUBOCT_LO8   145U // <= 2.468 V -> normal VCO/LFO frequency
+
+static inline bool third_update_c_suboct10(uint16_t adc_c10, bool prev_halve) {
+  if (prev_halve) {
+    return (adc_c10 > THIRD_C_SUBOCT_LO10);
+  }
+  return (adc_c10 >= THIRD_C_SUBOCT_HI10);
+}
+
+static inline bool third_update_c_suboct8(uint8_t adc_c8, bool prev_halve) {
+  if (prev_halve) {
+    return (adc_c8 > THIRD_C_SUBOCT_LO8);
+  }
+  return (adc_c8 >= THIRD_C_SUBOCT_HI8);
+}
+
 #endif // JERBOA_THIRD_H_

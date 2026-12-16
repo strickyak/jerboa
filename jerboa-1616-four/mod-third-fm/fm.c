@@ -14,8 +14,9 @@
 //   7 (111, ryg) : FBK   - Single-operator DX7 self-feedback PM (sine -> saw -> feedback roar)
 //
 // Inputs (10-bit ADC0 against internal VREF = +4.34 V):
-//   A + C (PA7 + PA1): 1.00 V/oct base carrier frequency CV (55.0 Hz @ 0 V, 440 Hz @ +3.00 V)
+//   A     (PA7):       1.00 V/oct base carrier frequency CV (55.0 Hz @ 0 V, 440 Hz @ +3.00 V)
 //   K + B (PA5 + PA4): Modulation Index I (0 .. 6.21 rad in 2-op modes; 0 .. 3.11 rad in FBK)
+//   C     (PA1):       Sub-octave gate input: if C > 2.50 V, halve carrier & modulator frequency (-1.00 octave)
 //
 // Outputs:
 //   F (PA6 / DAC0.OUT): 8-bit through-zero FM analog audio output (0 .. +4.34 V)
@@ -107,6 +108,7 @@ int main(void) {
   uint16_t adc_a = jerboa_adc_blocking_read10(JERBOA_AIN_A);
   uint16_t adc_b = jerboa_adc_blocking_read10(JERBOA_AIN_B);
   uint16_t adc_c = jerboa_adc_blocking_read10(JERBOA_AIN_C);
+  bool c_halve = (adc_c > THIRD_C_SUBOCT_MID10);
 
   uint8_t adc_slot = 0U;
   ADC0_MUXPOS = JERBOA_AIN_K;
@@ -161,7 +163,7 @@ int main(void) {
         adc_slot = 3U;
         ADC0_MUXPOS = JERBOA_AIN_C;
       } else {
-        adc_c = sample;
+        c_halve = third_update_c_suboct10(sample, c_halve);
         adc_slot = 0U;
         ADC0_MUXPOS = JERBOA_AIN_K;
       }
@@ -179,9 +181,11 @@ int main(void) {
       fb2 = 0;
     }
 
-    // Base carrier frequency CV = A + C (1.00 V/oct, 55.0 Hz @ 0.00 V).
-    uint16_t pitch_cv10 = adc_a + adc_c;
-    uint32_t step_c = lookup_carrier_step(pitch_cv10);
+    // Base carrier frequency CV = A (1.00 V/oct, 55.0 Hz @ 0.00 V; halved to 27.5 Hz if C > 2.50 V).
+    uint32_t step_c = lookup_carrier_step(adc_a);
+    if (c_halve) {
+      step_c >>= 1;
+    }
     phase_c += step_c;
     next_sq = ((phase_c & 0x80000000UL) == 0U);
 

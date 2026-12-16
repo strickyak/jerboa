@@ -9,7 +9,7 @@
 //   3 (011, yg ) : HOLDE    - Rising-Edge Sample & Hold (latches A on K+B rising edge)
 //   4 (100, r  ) : ADSR     - Gate-triggered Attack-Decay-Sustain-Release envelope
 //   5 (101, rg ) : RAND     - RC4 White Noise & Variable-Rate Stepped Random CV
-//   7 (111, ryg) : RND_HOLD - RAND(A) + LFO_SQUARE(K+B) + HOLDE(A=RAND, B=LFO_SQUARE)
+//   7 (111, ryg) : RND_HOLD - RAND(A) + LFO_SQUARE(K+B; /2 if C > 2.5V) + HOLDE(A=RAND, B=LFO_SQUARE)
 
 #include "../firmware/jerboa_third.h"
 #include "../mod-vfo1/generated_vfo1_tables.h"
@@ -137,6 +137,7 @@ int main(void) {
   VPORTB_OUT &= (uint8_t)~PIN_L_bm;
   VPORTB_DIR |= PIN_L_bm;
 
+  PORTA_PIN1CTRL = PORT_ISC_INPUT_DISABLE_gc;
   PORTA_PIN4CTRL = PORT_ISC_INPUT_DISABLE_gc;
   PORTA_PIN5CTRL = PORT_ISC_INPUT_DISABLE_gc;
   PORTA_PIN6CTRL = PORT_ISC_INPUT_DISABLE_gc;
@@ -158,6 +159,8 @@ int main(void) {
   uint8_t in_k = adc_blocking_read8(JERBOA_AIN_K);
   uint8_t in_a = adc_blocking_read8(JERBOA_AIN_A);
   uint8_t in_b = adc_blocking_read8(JERBOA_AIN_B);
+  uint8_t in_c = adc_blocking_read8(JERBOA_AIN_C);
+  bool c_halve = (in_c >= THIRD_C_SUBOCT_MID8);
 
   uint8_t adc_slot = 0U;
   ADC0_MUXPOS = JERBOA_AIN_K;
@@ -215,8 +218,12 @@ int main(void) {
         in_a = s;
         adc_slot = 2U;
         ADC0_MUXPOS = JERBOA_AIN_B;
-      } else {
+      } else if (adc_slot == 2U) {
         in_b = s;
+        adc_slot = 3U;
+        ADC0_MUXPOS = JERBOA_AIN_C;
+      } else {
+        c_halve = third_update_c_suboct8(s, c_halve);
         adc_slot = 0U;
         ADC0_MUXPOS = JERBOA_AIN_K;
       }
@@ -350,11 +357,18 @@ int main(void) {
       }
 
       //   2. LFO_SQUARE(K+B): 1.00 V/oct LFO clock (0.25 Hz @ 0 V, 5.06 Hz @ +4.34 V,
-      //      up to 102.5 Hz @ +8.68 V summed).
+      //      up to 102.5 Hz @ +8.68 V summed; halved by -1 octave if C > 2.50 V).
       uint16_t k10 = ((uint16_t)in_k << 2) | (uint16_t)(in_k >> 6);
       uint16_t b10 = ((uint16_t)in_b << 2) | (uint16_t)(in_b >> 6);
       uint32_t prev_phase = lfo_phase;
-      lfo_phase += lookup_lfo_step(k10 + b10);
+      uint32_t step = lookup_lfo_step(k10 + b10);
+      if (c_halve) {
+        step >>= 1;
+        if (step == 0U) {
+          step = 1U;
+        }
+      }
+      lfo_phase += step;
 
       //   3. Rising-edge HOLD: latch one clean random voltage from RAND(A) onto F at
       //      each LFO_SQUARE rising edge, and emit the 50:50 LFO_SQUARE gate on L!

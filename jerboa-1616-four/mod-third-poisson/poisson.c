@@ -6,10 +6,10 @@
 // instant UPDI mode switch via g_updi_mailbox.req_mode @ 0x3800):
 //   1 (001, g ) : P1/3  - Poisson random CV (0..+4.34 V) + L gate = 1/3 scale (default)
 //   2 (010, y ) : P1/5  - Poisson random CV (0..+4.34 V) + L gate = 1/5 scale
-//   3 (011, yg) : WIND3 - P1/3 -> MIN6/9 -> TRI(+A) -> ADSR(C) -> VCA2 windchime
+//   3 (011, yg) : WIND3 - P1/3 -> MIN6/9 -> TRI(+A; /2 if C > 2.5V) -> ADSR -> VCA2 windchime
 //   4 (100, r ) : P1/8  - Poisson random CV (0..+4.34 V) + L gate = 1/8 scale
-//   5 (101, rg) : WIND5 - P1/5 -> MIN6/9 -> TRI(+A) -> ADSR(C) -> VCA2 windchime
-//   6 (110, ry) : WIND8 - P1/8 -> MIN6/9 -> TRI(+A) -> ADSR(C) -> VCA2 windchime
+//   5 (101, rg) : WIND5 - P1/5 -> MIN6/9 -> TRI(+A; /2 if C > 2.5V) -> ADSR -> VCA2 windchime
+//   6 (110, ry) : WIND8 - P1/8 -> MIN6/9 -> TRI(+A; /2 if C > 2.5V) -> ADSR -> VCA2 windchime
 //
 // Lookahead 1/2-Tone-Gap Gate Rule:
 //   At each arrival, the dimensionless exponential wait to the *next* arrival
@@ -22,7 +22,7 @@
 //   K + B (PA5 + PA4): Exponential Poisson time scale tau (4.0 s @ 0 V -> 0.50 s
 //                      @ +2.17 V -> 62.5 ms @ +4.34 V -> 15.6 ms @ +5.8 V summed)
 //   A     (PA7):       Optional 1.00 V/oct upward pitch transpose in WIND3/5/8
-//   C     (PA1):       Optional ADSR decay/release lengthening CV in WIND3/5/8
+//   C     (PA1):       Sub-octave gate input in WIND3/5/8: if C > 2.50 V, halve TRI frequency (-1.00 octave)
 //
 // Outputs:
 //   F (PA6 / DAC0.OUT): Latched random CV 0..+4.34 V (P1/*) or Windchime audio (WIND*)
@@ -70,21 +70,12 @@ static const uint16_t LN2_K_Q12[16] = {
 
 // Windchime ADSR envelope rates @ 32.0 kHz (full-scale env16 = 65535):
 //   - Crisp mallet attack (~15 ms -> +137/tick)
-//   - Singing decay (100% -> 25% sustain) & release (-> 0%), lengthened by C:
-//     idx 0 (C = 0 V): ~190 ms decay, ~300 ms chime release
-//     idx 15 (C = +4.34 V): ~1.5 s cathedral chime decay/release
-#define WIND_ATTACK_STEP 137U
-#define WIND_SUSTAIN16   (64U << 8)
-
-static const uint8_t WIND_DECAY_STEP[16] = {
-    8U, 7U, 6U, 6U, 5U, 5U, 4U, 4U,
-    3U, 3U, 3U, 2U, 2U, 2U, 1U, 1U,
-};
-
-static const uint8_t WIND_RELEASE_STEP[16] = {
-    5U, 5U, 4U, 4U, 4U, 3U, 3U, 3U,
-    2U, 2U, 2U, 2U, 1U, 1U, 1U, 1U,
-};
+//   - Singing decay (100% -> 25% sustain, ~190 ms -> -8/tick)
+//   - Singing release (-> 0%, ~300 ms -> -5/tick)
+#define WIND_ATTACK_STEP  137U
+#define WIND_DECAY_STEP   8U
+#define WIND_RELEASE_STEP 5U
+#define WIND_SUSTAIN16    (64U << 8)
 
 static uint8_t g_rc4_state[256];
 static uint8_t g_rc4_x;
@@ -275,6 +266,7 @@ int main(void) {
   uint16_t in_b10 = adc_blocking_read10(JERBOA_AIN_B);
   uint16_t in_a10 = adc_blocking_read10(JERBOA_AIN_A);
   uint16_t in_c10 = adc_blocking_read10(JERBOA_AIN_C);
+  bool c_halve = (in_c10 > THIRD_C_SUBOCT_MID10);
 
   uint8_t adc_slot = 0U;
   ADC0_MUXPOS = JERBOA_AIN_K;
@@ -350,7 +342,7 @@ int main(void) {
         adc_slot = 3U;
         ADC0_MUXPOS = JERBOA_AIN_C;
       } else {
-        in_c10 = s;
+        c_halve = third_update_c_suboct10(s, c_halve);
         adc_slot = 0U;
         ADC0_MUXPOS = JERBOA_AIN_K;
       }
@@ -430,15 +422,17 @@ int main(void) {
     next_l = gate_high;
 
     // 3. Output stage: direct latched CV (P1/3, P1/5, P1/8) or Windchime voice
-    //    MIN6/9 + TRI(+A) + ADSR(C) + VCA2 (WIND3, WIND5, WIND8).
+    //    MIN6/9 + TRI(+A; /2 if C > 2.5V) + ADSR + VCA2 (WIND3, WIND5, WIND8).
     if (!is_wind_mode(mode)) {
       next_dac = latched_dac8;
     } else {
       vco_step = lookup_vfo_step(quant_cv10 + smooth_a10);
+      if (c_halve) {
+        vco_step >>= 1;
+      }
       vco_phase += vco_step;
       uint8_t tri8 = synth_triangle(vco_phase);
 
-      uint8_t c_idx = (uint8_t)(in_c10 >> 6);
       if (env_phase == 1U) {
         if ((uint16_t)(0xFFFFU - env16) <= WIND_ATTACK_STEP) {
           env16 = 0xFFFFU;
@@ -447,22 +441,20 @@ int main(void) {
           env16 += WIND_ATTACK_STEP;
         }
       } else if (env_phase == 2U) {
-        uint16_t dec = WIND_DECAY_STEP[c_idx];
         if (env16 > WIND_SUSTAIN16) {
-          if ((uint16_t)(env16 - WIND_SUSTAIN16) <= dec) {
+          if ((uint16_t)(env16 - WIND_SUSTAIN16) <= WIND_DECAY_STEP) {
             env16 = WIND_SUSTAIN16;
           } else {
-            env16 -= dec;
+            env16 -= WIND_DECAY_STEP;
           }
         } else {
           env16 = WIND_SUSTAIN16;
         }
       } else {
-        uint16_t rel = WIND_RELEASE_STEP[c_idx];
-        if (env16 <= rel) {
+        if (env16 <= WIND_RELEASE_STEP) {
           env16 = 0U;
         } else {
-          env16 -= rel;
+          env16 -= WIND_RELEASE_STEP;
         }
       }
 

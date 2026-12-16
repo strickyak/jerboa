@@ -11,12 +11,12 @@
 //   K (PA5 / AIN5): Fundamental pitch knob + patch CV (1.00 V/oct, summed with A+B)
 //   A (PA7 / AIN7): 1.00 V/oct pitch CV input
 //   B (PA4 / AIN4): 1.00 V/oct pitch / FM CV input
-//   C (PA1 / AIN1): Pulse duty-cycle CV for L (0 V = 50:50, +4.34 V = 1:99)
+//   C (PA1 / AIN1): Sub-octave gate input: if C > 2.50 V, halve fundamental frequency (-1.00 octave)
 //
 // Outputs:
 //   F (PA6 / DAC0.OUT): 8-bit composite harmonic analog audio (0 .. +4.34 V,
 //                       automatically Nyquist band-limited above 2.0 kHz)
-//   L (PB4 + White LED): Fundamental-frequency variable-duty pulse wave (0 .. +5.0 V)
+//   L (PB4 + White LED): Fundamental-frequency 50:50 square wave (0 .. +5.0 V)
 
 #include "../firmware/jerboa_third.h"
 #include "generated_harmonics_tables.h"
@@ -57,17 +57,6 @@ static inline uint32_t lookup_phase_step(uint16_t sum10) {
     step += (diff >> 2);
   }
   return step;
-}
-
-static inline uint16_t compute_pulse_threshold(uint16_t adc_c) {
-  if (adc_c > 1023U) {
-    adc_c = 1023U;
-  }
-  uint16_t sub = (uint16_t)((adc_c << 5) - adc_c) +
-                 (adc_c >> 2) +
-                 (adc_c >> 3) +
-                 (adc_c >> 6);
-  return (uint16_t)(32768U - sub);
 }
 
 static inline const uint8_t *select_wave_table(uint8_t mode, uint16_t step_hi16) {
@@ -138,7 +127,7 @@ int main(void) {
   uint16_t adc_a = jerboa_adc_blocking_read10(JERBOA_AIN_A);
   uint16_t adc_b = jerboa_adc_blocking_read10(JERBOA_AIN_B);
   uint16_t adc_c = jerboa_adc_blocking_read10(JERBOA_AIN_C);
-  uint16_t pulse_thresh = compute_pulse_threshold(adc_c);
+  bool c_halve = (adc_c > THIRD_C_SUBOCT_MID10);
 
   uint8_t adc_slot = 0U;
   ADC0_MUXPOS = JERBOA_AIN_K;
@@ -189,7 +178,7 @@ int main(void) {
         adc_slot = 3U;
         ADC0_MUXPOS = JERBOA_AIN_C;
       } else {
-        pulse_thresh = compute_pulse_threshold(sample);
+        c_halve = third_update_c_suboct10(sample, c_halve);
         adc_slot = 0U;
         ADC0_MUXPOS = JERBOA_AIN_K;
       }
@@ -201,10 +190,12 @@ int main(void) {
 
     uint16_t sum10 = adc_k + adc_a + adc_b;
     uint32_t step = lookup_phase_step(sum10);
+    if (c_halve) {
+      step >>= 1;
+    }
     phase += step;
 
-    uint16_t top16 = (uint16_t)(phase >> 16);
-    next_sq = (top16 < pulse_thresh);
+    next_sq = ((phase & 0x80000000UL) == 0U);
 
     const uint8_t *wave = select_wave_table(mode, (uint16_t)(step >> 16));
     next_dac = wave[(uint16_t)(phase >> 22)];
