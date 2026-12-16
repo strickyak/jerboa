@@ -1,48 +1,41 @@
-// filter.c - Third-Generation Filter, Delay & VCA Module (`third/filter.hex`)
+// amp.c - Third-Generation Delay & 2Q/4Q VCA Module (`third/amp.hex`)
 // for jerboa-1616-four (ATtiny1616-MNR @ 20.000 MHz, 32.0 kHz sample rate).
 //
 // Octal modes (R=4, Y=2, G=1; steady continuous 10% PWM on R/Y/G LEDs;
 // instant UPDI mode switch via g_updi_mailbox.req_mode @ 0x3800):
-//   1 (001, g ) : ECHO - Digital feedback delay line (47 ms .. 1.50 s, default)
-//   2 (010, y ) : VCF  - 8-tap resonant wavelet bandpass filter (31 Hz .. 4 kHz)
-//   5 (101, rg) : VCA2 - 2-quadrant unsigned envelope / volume VCA
-//   6 (110, ry) : VCA4 - 4-quadrant bipolar VCA / ring modulator (B - K)
+//   1 (001, g  ) : ECHO - Digital feedback delay line (47 ms .. 1.50 s, default)
+//   5 (101, rg ) : VCA2 - 2-quadrant unsigned envelope / volume VCA
+//   7 (111, ryg) : VCA4 - 4-quadrant bipolar VCA / ring modulator (B - K)
 //
 // Inputs (8-bit ADC0 against internal VREF = +4.34 V):
-//   K (PA5 / AIN5): Delay time (ECHO), cutoff (VCF), gain bias (VCA2), carrier balance (VCA4)
+//   K (PA5 / AIN5): Delay time (ECHO), gain bias (VCA2), carrier balance (VCA4)
 //   A (PA7 / AIN7): Audio input (centered around +2.17 V mid-rail)
-//   B (PA4 / AIN4): Delay CV (ECHO), cutoff CV (VCF), envelope CV (VCA2), modulator (VCA4)
+//   B (PA4 / AIN4): Delay CV (ECHO), envelope CV (VCA2), modulator (VCA4)
 //
 // Outputs:
 //   F (PA6 / DAC0.OUT): Processed 8-bit analog audio output (0 .. +4.34 V)
-//   L (PB4 + White LED): Loop tempo pulse (ECHO) or zero-crossing indicator (VCF / VCA)
+//   L (PB4 + White LED): Loop tempo pulse (ECHO) or zero-crossing indicator (VCA)
 
 #include "../firmware/jerboa_third.h"
 
 #define TCB0_PERIOD_32KHZ (625U - 1U)
-
-#define ECHO_BUF_LEN  1500U
-#define VCF_RING_MASK 1023U
+#define ECHO_BUF_LEN      1500U
 
 enum {
-  FILTER_MODE_ECHO = 1U, // 001: g
-  FILTER_MODE_VCF  = 2U, // 010: y
-  FILTER_MODE_VCA2 = 5U, // 101: rg
-  FILTER_MODE_VCA4 = 6U, // 110: ry
+  AMP_MODE_ECHO = 1U, // 001: g
+  AMP_MODE_VCA2 = 5U, // 101: rg
+  AMP_MODE_VCA4 = 7U, // 111: ryg
 };
 
-#define FILTER_VALID_MASK \
-  ((uint8_t)((1U << FILTER_MODE_ECHO) | (1U << FILTER_MODE_VCF) | \
-             (1U << FILTER_MODE_VCA2) | (1U << FILTER_MODE_VCA4)))
+#define AMP_VALID_MASK \
+  ((uint8_t)((1U << AMP_MODE_ECHO) | (1U << AMP_MODE_VCA2) | (1U << AMP_MODE_VCA4)))
 
-static const uint8_t FILTER_MODE_ORDER[4] = {
-    FILTER_MODE_ECHO,
-    FILTER_MODE_VCF,
-    FILTER_MODE_VCA2,
-    FILTER_MODE_VCA4,
+static const uint8_t AMP_MODE_ORDER[3] = {
+    AMP_MODE_ECHO,
+    AMP_MODE_VCA2,
+    AMP_MODE_VCA4,
 };
 
-// Shared 1,500-byte SRAM audio buffer (ECHO uses 1,500 B; VCF uses 1,024 B ring).
 static uint8_t g_buf[ECHO_BUF_LEN];
 
 static void clear_audio_buf_midscale(void) {
@@ -50,15 +43,6 @@ static void clear_audio_buf_midscale(void) {
     g_buf[i] = 128U;
   }
 }
-
-// Exponential tap spacing n (128..1) for the 8-tap [+1,+2,+2,+1,-1,-2,-2,-1]
-// wavelet bandpass VCF @ 32 kHz (resonant peak = 32000 / (8*n) = 31.25 Hz .. 4,000 Hz).
-static const uint8_t VCF_TAP_STEP[64] = {
-    128, 118, 109, 101, 93, 86, 80, 74, 68, 63, 58, 54, 50, 46, 43, 39,
-     36,  34,  31,  29, 27, 25, 23, 21, 19, 18, 17, 15, 14, 13, 12, 11,
-     10,  10,   9,   8,  8,  7,  6,  6,  5,  5,  5,  4,  4,  4,  3,  3,
-      3,   3,   2,   2,  2,  2,  2,  2,  1,  1,  1,  1,  1,  1,  1,  1,
-};
 
 static inline uint8_t adc_read8(void) {
   uint8_t lo = ADC0_RESL;
@@ -113,7 +97,7 @@ int main(void) {
 
   clear_audio_buf_midscale();
 
-  uint8_t mode = third_init_mode(THIRD_MOD_FILTER, FILTER_MODE_ECHO, FILTER_VALID_MASK);
+  uint8_t mode = third_init_mode(THIRD_MOD_AMP, AMP_MODE_ECHO, AMP_VALID_MASK);
   uint8_t rgb_on_mask = third_octal_rgb_on_mask(mode);
   uint8_t rgb_pwm_phase = 0U;
   bool btn_stable = jerboa_push_pressed();
@@ -122,7 +106,6 @@ int main(void) {
   uint16_t echo_pos = 0U;
   uint8_t echo_stretch = 0U;
   uint8_t echo_out = 128U;
-  uint16_t vcf_pos = 0U;
 
   TCB0_CTRLA = 0x00;
   TCB0_CTRLB = TCB_CNTMODE_INT_gc;
@@ -144,7 +127,7 @@ int main(void) {
     jerboa_set_out_l(next_l);
     TCB0_INTFLAGS = TCB_CAPT_bm;
 
-    bool changed = third_poll_updi_mode(&mode, &rgb_on_mask, FILTER_VALID_MASK);
+    bool changed = third_poll_updi_mode(&mode, &rgb_on_mask, AMP_VALID_MASK);
     third_tick_rgb_pwm10(&rgb_pwm_phase, rgb_on_mask);
 
     if ((ADC0_INTFLAGS & ADC_RESRDY_bm) != 0U) {
@@ -166,26 +149,20 @@ int main(void) {
     }
 
     if (third_poll_push_mode(
-            &mode, &rgb_on_mask, &btn_stable, &debounce_cnt, FILTER_MODE_ORDER, 4U)) {
+            &mode, &rgb_on_mask, &btn_stable, &debounce_cnt, AMP_MODE_ORDER, 3U)) {
       changed = true;
     }
 
-    if (changed) {
-      if (mode == FILTER_MODE_ECHO) {
-        clear_audio_buf_midscale();
-        echo_pos = 0U;
-        echo_stretch = 0U;
-        echo_out = 128U;
-        TCB0_INTFLAGS = TCB_CAPT_bm;
-      } else if (mode == FILTER_MODE_VCF) {
-        clear_audio_buf_midscale();
-        vcf_pos = 0U;
-        TCB0_INTFLAGS = TCB_CAPT_bm;
-      }
+    if (changed && mode == AMP_MODE_ECHO) {
+      clear_audio_buf_midscale();
+      echo_pos = 0U;
+      echo_stretch = 0U;
+      echo_out = 128U;
+      TCB0_INTFLAGS = TCB_CAPT_bm;
     }
 
     switch (mode) {
-    case FILTER_MODE_ECHO: {
+    case AMP_MODE_ECHO: {
       uint16_t kb = (uint16_t)in_k + (uint16_t)in_b;
       if (kb > 255U) {
         kb = 255U;
@@ -207,45 +184,7 @@ int main(void) {
       break;
     }
 
-    case FILTER_MODE_VCF: {
-      uint16_t cutoff = (uint16_t)in_k + (uint16_t)in_b;
-      if (cutoff > 255U) {
-        cutoff = 255U;
-      }
-      uint16_t n = (uint16_t)VCF_TAP_STEP[cutoff >> 2];
-
-      vcf_pos = (vcf_pos + 1U) & VCF_RING_MASK;
-      g_buf[vcf_pos] = in_a;
-
-      uint16_t p1 = (vcf_pos - n) & VCF_RING_MASK;
-      uint16_t p2 = (p1 - n) & VCF_RING_MASK;
-      uint16_t p3 = (p2 - n) & VCF_RING_MASK;
-      uint16_t p4 = (p3 - n) & VCF_RING_MASK;
-      uint16_t p5 = (p4 - n) & VCF_RING_MASK;
-      uint16_t p6 = (p5 - n) & VCF_RING_MASK;
-      uint16_t p7 = (p6 - n) & VCF_RING_MASK;
-
-      int16_t pos_sum = (int16_t)in_a +
-                        ((int16_t)g_buf[p1] << 1) +
-                        ((int16_t)g_buf[p2] << 1) +
-                        (int16_t)g_buf[p3];
-      int16_t neg_sum = (int16_t)g_buf[p4] +
-                        ((int16_t)g_buf[p5] << 1) +
-                        ((int16_t)g_buf[p6] << 1) +
-                        (int16_t)g_buf[p7];
-
-      int16_t z = (pos_sum - neg_sum) >> 2;
-      if (z > 127) {
-        z = 127;
-      } else if (z < -127) {
-        z = -127;
-      }
-      next_dac = (uint8_t)(128 + z);
-      next_l = (z > 0);
-      break;
-    }
-
-    case FILTER_MODE_VCA2: {
+    case AMP_MODE_VCA2: {
       int16_t a = (int16_t)in_a - 128;
       int16_t g = (int16_t)in_b + (int16_t)in_k - 4;
       if (g < 0) {
@@ -259,7 +198,7 @@ int main(void) {
       break;
     }
 
-    default: { // FILTER_MODE_VCA4 (ry)
+    default: { // AMP_MODE_VCA4 (ryg)
       int16_t a = (int16_t)in_a - 128;
       int16_t b = (int16_t)in_b - (int16_t)in_k;
       int16_t z = (int16_t)((a * b) >> 7);

@@ -22,8 +22,8 @@ func TestCatalogLoadsAndUniqueFingerprints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadCatalog(\"\") failed: %v", err)
 	}
-	if len(cat.Entries) != 47 {
-		t.Fatalf("expected 47 catalog entries (25 single + 12 root + 10 third), got %d", len(cat.Entries))
+	if len(cat.Entries) != 48 {
+		t.Fatalf("expected 48 catalog entries (25 single + 12 root + 11 third), got %d", len(cat.Entries))
 	}
 
 	// Verify every catalog entry has a concise ShortTitle sized for the 1500x800 Canvas UI,
@@ -463,31 +463,31 @@ func TestWebServerAPIEndToEnd(t *testing.T) {
 		t.Fatalf("Board 0 (mockUSB1) [X] after mode switch = %+v, want third/vco.hex mode 1 TRI [g]", gotX)
 	}
 
-	// 7. Third-Generation FILTER: flash + seed mode 2 (y = VCF), then fast-switch to mode 5 (rg = VCA2).
-	filterFlashBody := `{"port":"/dev/mockUSB1","assignments":[{"target":"Y","firmwareId":"third/filter.hex","mode":2}]}`
+	// 7. Third-Generation AMP: flash + seed mode 1 (g = ECHO), then fast-switch to mode 5 (rg = VCA2).
+	filterFlashBody := `{"port":"/dev/mockUSB1","assignments":[{"target":"Y","firmwareId":"third/amp.hex","mode":1}]}`
 	res, err = http.Post(ts.URL+"/api/program", "application/json", strings.NewReader(filterFlashBody))
 	if err != nil {
-		t.Fatalf("POST /api/program (third/filter.hex mode 2): %v", err)
+		t.Fatalf("POST /api/program (third/amp.hex mode 1): %v", err)
 	}
 	var filterFlashResp ProgramResponse
 	_ = json.NewDecoder(res.Body).Decode(&filterFlashResp)
 	res.Body.Close()
 	if res.StatusCode != http.StatusOK || filterFlashResp.Results[0].ModeOnly ||
-		filterFlashResp.Results[0].Mode != 2 || filterFlashResp.Results[0].ModeLabel != "VCF" || filterFlashResp.Results[0].LEDSpec != "y" {
-		t.Fatalf("unexpected initial FILTER flash result: %+v", filterFlashResp)
+		filterFlashResp.Results[0].Mode != 1 || filterFlashResp.Results[0].ModeLabel != "ECHO" || filterFlashResp.Results[0].LEDSpec != "g" {
+		t.Fatalf("unexpected initial AMP flash result: %+v", filterFlashResp)
 	}
 
-	filterSwitchBody := `{"port":"/dev/mockUSB1","assignments":[{"target":"Y","firmwareId":"third/filter.hex","mode":5}]}`
+	filterSwitchBody := `{"port":"/dev/mockUSB1","assignments":[{"target":"Y","firmwareId":"third/amp.hex","mode":7}]}`
 	res, err = http.Post(ts.URL+"/api/program", "application/json", strings.NewReader(filterSwitchBody))
 	if err != nil {
-		t.Fatalf("POST /api/program (third/filter.hex fast switch mode 5): %v", err)
+		t.Fatalf("POST /api/program (third/amp.hex fast switch mode 7): %v", err)
 	}
 	var filterSwitchResp ProgramResponse
 	_ = json.NewDecoder(res.Body).Decode(&filterSwitchResp)
 	res.Body.Close()
 	if res.StatusCode != http.StatusOK || !filterSwitchResp.Results[0].ModeOnly || filterSwitchResp.Results[0].Bytes != 0 ||
-		filterSwitchResp.Results[0].Mode != 5 || filterSwitchResp.Results[0].ModeLabel != "VCA2" || filterSwitchResp.Results[0].LEDSpec != "rg" {
-		t.Fatalf("expected ModeOnly=true fast UPDI switch to VCA2 [rg], got %+v", filterSwitchResp)
+		filterSwitchResp.Results[0].Mode != 7 || filterSwitchResp.Results[0].ModeLabel != "VCA4" || filterSwitchResp.Results[0].LEDSpec != "ryg" {
+		t.Fatalf("expected ModeOnly=true fast UPDI switch to VCA4 [ryg], got %+v", filterSwitchResp)
 	}
 
 	// 8. Third-Generation MISC, QUANTIZER, ARPEGGIO, TUNE, HARMONICS, FM, and TRIANGLE: flash + seed + zero-flash fast mode switch.
@@ -509,6 +509,7 @@ func TestWebServerAPIEndToEnd(t *testing.T) {
 		{"Y", "third/fm.hex", 1, "FM1:1", "g", 6, "BELL", "ry"},
 		{"Z", "third/triangle.hex", 1, "880Hz", "g", 7, "0.21Hz", "ryg"},
 		{"T", "third/combo.hex", 1, "TRI+E*+VCA", "g", 7, "LFO:T+T*+S", "ryg"},
+		{"X", "third/vcf.hex", 1, "BPF", "g", 6, "LPF", "ry"},
 	}
 	for _, tc := range thirdChecks {
 		flashReq := fmt.Sprintf(`{"port":"/dev/mockUSB1","assignments":[{"target":%q,"firmwareId":%q,"mode":%d}]}`,

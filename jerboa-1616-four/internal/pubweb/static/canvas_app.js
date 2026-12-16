@@ -569,37 +569,56 @@
     const totalRows = groups.reduce(function (acc, g) {
       return acc + Math.ceil(g.tiles.length / 2);
     }, 0);
+    const sideHeaders = totalRows >= 32;
     const megaDense = totalRows >= 29;
     const extremeDense = totalRows >= 25;
     const hyperDense = totalRows >= 21;
     const ultraDense = totalRows >= 18;
     const dense = totalRows >= 14;
-    const hdrH = megaDense ? 10 : (extremeDense ? 11 : (hyperDense ? 12 : (ultraDense ? 13 : (dense ? 15 : 17))));
-    const groupGap = megaDense ? 2.5 : (extremeDense ? 3 : (hyperDense ? 3.5 : (ultraDense ? 4.5 : (dense ? 5.5 : 8))));
-    const rowGap = megaDense ? 1.6 : (extremeDense ? 2 : (hyperDense ? 2.5 : (ultraDense ? 3 : (dense ? 3.5 : 4.5))));
+    const hdrH = sideHeaders ? 0 : (megaDense ? 10 : (extremeDense ? 11 : (hyperDense ? 12 : (ultraDense ? 13 : (dense ? 15 : 17)))));
+    const groupGap = sideHeaders ? 5 : (megaDense ? 2.5 : (extremeDense ? 3 : (hyperDense ? 3.5 : (ultraDense ? 4.5 : (dense ? 5.5 : 8)))));
+    const rowGap = sideHeaders ? 2 : (megaDense ? 1.6 : (extremeDense ? 2 : (hyperDense ? 2.5 : (ultraDense ? 3 : (dense ? 3.5 : 4.5)))));
     const fixedOverhead =
       groups.length * hdrH +
       Math.max(0, groups.length - 1) * groupGap +
       Math.max(0, totalRows - groups.length) * rowGap;
     const tileH = Math.max(15, Math.min(34, Math.floor((availH - fixedOverhead) / Math.max(1, totalRows))));
-    const colGap = 8;
-    const colW = Math.floor((innerW - colGap) / 2);
+    const sideGutterW = sideHeaders ? 68 : 0;
+    const tilesX = innerX + sideGutterW;
+    const tilesW = innerW - sideGutterW;
+    const colGap = sideHeaders ? 6 : 8;
+    const colW = Math.floor((tilesW - colGap) / 2);
 
     let cy = listTop;
     for (let gi = 0; gi < groups.length; gi++) {
       const g = groups[gi];
-      ctx.fillStyle = g.headerColor;
-      ctx.font = megaDense
-        ? "800 9.5px ui-monospace, monospace"
-        : (extremeDense ? "800 10px ui-monospace, monospace" : "800 11px ui-monospace, monospace");
-      ctx.fillText(truncateText(g.title, innerW), innerX, cy + (megaDense ? 8.5 : (extremeDense ? 9.5 : 11)));
-      cy += hdrH;
+      if (sideHeaders) {
+        if (gi > 0) {
+          ctx.strokeStyle = "#1d2736";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(innerX, Math.round(cy - groupGap / 2) + 0.5);
+          ctx.lineTo(innerX + innerW, Math.round(cy - groupGap / 2) + 0.5);
+          ctx.stroke();
+        }
+        const sideTitle = g.title.split(" ")[0];
+        ctx.fillStyle = g.headerColor;
+        ctx.font = "800 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+        ctx.fillText(truncateText(sideTitle, sideGutterW - 5), innerX, cy + Math.round(tileH / 2) + 3.5);
+      } else {
+        ctx.fillStyle = g.headerColor;
+        ctx.font = megaDense
+          ? "800 9.5px ui-monospace, monospace"
+          : (extremeDense ? "800 10px ui-monospace, monospace" : "800 11px ui-monospace, monospace");
+        ctx.fillText(truncateText(g.title, innerW), innerX, cy + (megaDense ? 8.5 : (extremeDense ? 9.5 : 11)));
+        cy += hdrH;
+      }
 
       for (let i = 0; i < g.tiles.length; i++) {
         const t = g.tiles[i];
         const col = i % 2;
         const rect = {
-          x: innerX + col * (colW + colGap),
+          x: tilesX + col * (colW + colGap),
           y: cy,
           w: colW,
           h: tileH
@@ -628,19 +647,19 @@
         const ultraCompactTile = rect.h <= 17;
         const veryCompactTile = rect.h <= 19;
         const compactTile = rect.h <= 23;
-        const maxLabelW = g.showRYG ? rect.w - 46 : rect.w - 20;
+        const maxLabelW = g.showRYG ? rect.w - (sideHeaders ? 39 : 46) : rect.w - (sideHeaders ? 16 : 20);
         ctx.font = g.monoLabel
           ? (ultraCompactTile ? "700 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" : (veryCompactTile ? "700 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" : (compactTile ? "700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" : "700 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace")))
           : (ultraCompactTile ? "600 10.5px -apple-system, BlinkMacSystemFont, sans-serif" : (veryCompactTile ? "600 11px -apple-system, BlinkMacSystemFont, sans-serif" : (compactTile ? "600 11.5px -apple-system, BlinkMacSystemFont, sans-serif" : "600 12.5px -apple-system, BlinkMacSystemFont, sans-serif")));
         ctx.fillStyle = isSelected ? "#ffffff" : "#e6edf3";
         ctx.fillText(
           truncateText(t.label, maxLabelW),
-          rect.x + 9,
+          rect.x + (sideHeaders ? 7.5 : 9),
           rect.y + Math.round(rect.h / 2) + (ultraCompactTile ? 3.6 : (veryCompactTile ? 3.8 : (compactTile ? 4 : 4.5)))
         );
 
         if (g.showRYG) {
-          drawOctalRYGDots(rect.x + rect.w - 9, rect.y + rect.h / 2, t.octalLeds, ultraCompactTile ? 2.4 : (veryCompactTile ? 2.6 : (compactTile ? 2.9 : 3.2)), ultraCompactTile ? 8.4 : (veryCompactTile ? 9.0 : 9.5));
+          drawOctalRYGDots(rect.x + rect.w - (sideHeaders ? 7.5 : 9), rect.y + rect.h / 2, t.octalLeds, ultraCompactTile ? 2.4 : (veryCompactTile ? 2.6 : (compactTile ? 2.9 : 3.2)), ultraCompactTile ? 8.0 : (veryCompactTile ? 9.0 : 9.5));
         }
 
         hitRegions.push({
@@ -1065,8 +1084,8 @@
     ctx.fillStyle = "#0d1219";
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-    drawLeftSidebar(14, 14, 370, 734);
-    drawBoardsArea(414, 14, 1072, 734, pulse, ts);
+    drawLeftSidebar(14, 14, 384, 734);
+    drawBoardsArea(420, 14, 1066, 734, pulse, ts);
     drawBottomBar(14, 756, 1472, 32, ts);
   }
 

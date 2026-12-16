@@ -48,7 +48,8 @@ SINGLE_HEX := \
 
 THIRD_HEX := \
 	third/vco.hex \
-	third/filter.hex \
+	third/vcf.hex \
+	third/amp.hex \
 	third/misc.hex \
 	third/quantizer.hex \
 	third/arpeggio.hex \
@@ -282,8 +283,15 @@ endef
 third/vco.hex: mod-third-vco/vco.c firmware/jerboa1616.h firmware/jerboa_third.h mod-vfo1/generated_vfo1_tables.h $(AVRLINK)
 	$(call build_third_hex,mod-third-vco/vco.c,)
 
-third/filter.hex: mod-third-filter/filter.c firmware/jerboa1616.h firmware/jerboa_third.h $(AVRLINK)
-	$(call build_third_hex,mod-third-filter/filter.c,)
+mod-third-vcf/generated_vcf_tables.h: cmd/make-vcf-tables/main.go
+	@mkdir -p mod-third-vcf
+	$(GOENV) go run ./cmd/make-vcf-tables > $@
+
+third/vcf.hex: mod-third-vcf/vcf.c firmware/jerboa1616.h firmware/jerboa_third.h mod-third-vcf/generated_vcf_tables.h $(AVRLINK)
+	$(call build_third_hex,mod-third-vcf/vcf.c,)
+
+third/amp.hex: mod-third-amp/amp.c firmware/jerboa1616.h firmware/jerboa_third.h $(AVRLINK)
+	$(call build_third_hex,mod-third-amp/amp.c,)
 
 third/misc.hex: mod-third-misc/misc.c firmware/jerboa1616.h firmware/jerboa_third.h $(AVRLINK)
 	$(call build_third_hex,mod-third-misc/misc.c,)
